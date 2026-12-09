@@ -10,6 +10,7 @@ export COMMONS_HOME COMMONS_ROOT
 . "$COMMONS_HOME/lib/print.sh"
 . "$COMMONS_HOME/lib/ctx.sh"
 . "$COMMONS_HOME/lib/image.sh"
+. "$COMMONS_HOME/lib/worktree.sh"
 . "$COMMONS_HOME/lib/dotenv.sh"
 . "$COMMONS_HOME/lib/mode.sh"
 
@@ -285,6 +286,14 @@ cmd_help() {
   [ -z "$targets" ] || printf '\nproject\n%s\n' "$targets"
 }
 
+cmd_worktree_setup() {
+  commons_worktree_setup "$@"
+}
+
+cmd_worktree_teardown() {
+  commons_worktree_teardown "$@"
+}
+
 cmd_conform() {
   . "$COMMONS_HOME/lib/conform.sh"
   commons_conform
@@ -316,6 +325,8 @@ case "$command" in
   update) cmd_update ;;
   help | -h | --help) cmd_help ;;
   conform) cmd_conform ;;
+  worktree-setup) cmd_worktree_setup "$@" ;;
+  worktree-teardown) cmd_worktree_teardown "$@" ;;
   keys) [ "$#" -ge 1 ] || commons_die "uso: commons keys <módulo>"; cmd_keys "$@" ;;
   *) commons_die "comando $command desconhecido" ;;
 esac
