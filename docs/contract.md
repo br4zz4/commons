@@ -84,3 +84,13 @@ Idempotent. Writes the secrets of `COMMONS_GITHUB_SECRETS`, allows only merge co
 with branch deletion, and creates or updates the ruleset `commons-default-branch` requiring
 `COMMONS_REQUIRED_CHECK` (GitHub Actions integration, strict). The ruleset waits until a workflow on the
 default branch declares that check.
+
+## Worktrees
+
+| item | meaning |
+|---|---|
+| `.commons-worktree` | written by `worktree.setup` in the worktree: `COMMONS_WORKTREE=<directory name>`, `COMMONS_WORKTREE_SLOT=<n>`; git-excluded; when present, `COMPOSE_PROJECT_NAME` is `<COMMONS_PROJECT>-<COMMONS_WORKTREE>` |
+| port rule | `*_PORT` = base + `SLOT` × 100; `*_URL` containing `:<base>` is rewritten to the new port |
+| `.project/worktree/*.sh` | project hooks, run in name order after the generic steps |
+| `<code>/run/worktree.setup` | module hook, run after the project hooks |
+| hook environment | `COMMONS_WORKTREE`, `COMMONS_WORKTREE_SLOT` |

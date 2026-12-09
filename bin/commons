@@ -269,6 +269,7 @@ cmd_help() {
   printf '  <m>.shell|db|keys|remote|secrets         shell, psql, key names, remote hook, secret push\n'
   printf '  build-image <m> <dev|release>            build the module image [--tag T] [--platform P] [--push] [--cache-ref R]\n'
   printf '  up|down|logs                             compose services\n'
+  printf '  worktree.setup SLOT=<1..10>|worktree.teardown   isolate ports and compose project of a git worktree\n'
   printf '  conform|git.origin.setup|commons.update      project checks and maintenance\n'
   [ -f "$COMMONS_ROOT/.github/modules.json" ] || return 0
   for module in $(python3 -I "$COMMONS_HOME/lib/modules.py" "$COMMONS_ROOT" list); do

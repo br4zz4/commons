@@ -153,6 +153,17 @@ The `ruby` stack precompiles the Bootsnap cache in the release stage (`release.0
 
 `<code>/.module/precompile.env` (`KEY=VALUE`, `#` and blank lines ignored) holds the variables `assets:precompile` needs when the release image is built without runtime secrets. It reaches only the release stage, so editing it never invalidates the dependency layer.
 
+## Worktrees
+
+`make worktree.setup SLOT=<1..10>` prepares a git worktree so several can run services side by side. Run it inside `<project>/.worktrees/<name>`, never in the root checkout.
+
+- copies `.env` and `.ward` from the root checkout; every `*_PORT` becomes base + SLOT × 100 (`DATABASE_PORT=4005` with `SLOT=2` gives `4205`) and every `*_URL` carrying `:<base>` follows;
+- initialises submodules and writes `.commons-worktree` (`COMMONS_WORKTREE`, `COMMONS_WORKTREE_SLOT`, git-excluded);
+- from then on compose runs as project `<COMMONS_PROJECT>-<worktree>`, so containers and volumes never mix with the root;
+- builds the dev image of each module with a compose service, then runs the hooks `.project/worktree/*.sh` and `<code>/run/worktree.setup` in name order (`COMMONS_WORKTREE` and `COMMONS_WORKTREE_SLOT` exported).
+
+Fails without touching any file when `SLOT` is missing or outside 1..10, in the root checkout, or when a resulting port passes 65535. `make worktree.teardown` runs `docker compose down --volumes --remove-orphans` for the worktree project; call it before removing the worktree.
+
 ## Example
 
 `examples/polyglot` has a ruby, a go and an elixir module with the same hooks; the CI of this
