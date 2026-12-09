@@ -106,10 +106,25 @@ commons_scope_json() {
   printf '%s\n' "$json"
 }
 
+commons_catalog_json() {
+  err=$(mktemp)
+  if ! json=$(ward catalog --json 2>"$err"); then
+    cat "$err" >&2
+    rm -f "$err"
+    return 1
+  fi
+  rm -f "$err"
+  printf '%s\n' "$json"
+}
+
 commons_scope_names() {
-  commons_scope_json "$1" | python3 -I -c 'import json, sys
-for name in json.load(sys.stdin):
-    print(name)'
+  prefix=$(printf '%s\n' "$1" | sed -e 's/\([^:]\):\([^:]\)/\1.\2/')
+  commons_catalog_json | python3 -I -c 'import json, sys
+prefix = sys.argv[1] + "."
+for entry in json.load(sys.stdin):
+    path = entry["path"]
+    if path.startswith(prefix):
+        print(path[len(prefix):].split(".")[0])' "$prefix"
 }
 
 commons_scope_missing() {

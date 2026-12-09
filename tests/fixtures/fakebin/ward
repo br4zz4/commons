@@ -26,6 +26,37 @@ case "$1" in
     done
     exec "$@"
     ;;
+  catalog)
+    if [ "${FAKE_WARD_NOKEY-}" = 1 ]; then
+      echo "missing key for vault restricted — 3 file(s) skipped" >&2
+      echo "ward: key not found: restricted.secrets.core.code.prod" >&2
+      exit 1
+    fi
+    {
+      printf '%s\n' "other.secrets.core.code.remote.NOISE_OTHER_VAULT"
+      printf '%s\n' "demo.secrets.other.code.remote.NOISE_OTHER_MODULE"
+      printf '%s\n' "demo.secrets.core.codex.remote.NOISE_PREFIX"
+      if [ "${FAKE_WARD_EMPTY-}" != 1 ] && [ "${FAKE_WARD_NOSCOPE-}" != 1 ]; then
+        for vault_env in demo:dev demo:check demo:remote demo::restricted:prod; do
+          vault=${vault_env%:*}
+          env=${vault_env##*:}
+          for side in code infra; do
+            scope="$vault:secrets.core.$side.$env"
+            pairs_for "$scope" | while IFS= read -r line; do
+              [ -n "$line" ] || continue
+              name=$(printf '%s' "${line%%=*}" | tr -d '[:space:]')
+              printf '%s\n' "$vault.secrets.core.$side.$env.$name"
+            done
+          done
+        done
+      fi
+    } | python3 -I -c 'import json, sys
+out = []
+for line in sys.stdin.read().splitlines():
+    if line.strip():
+        out.append({"description": "", "path": line.strip(), "type": ""})
+print(json.dumps(out))'
+    ;;
   secrets)
     shift
     json=0
