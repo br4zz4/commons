@@ -1,6 +1,6 @@
 ---
 title: DEV_MODE escolhe onde o app e as dependências rodam (container, host, native)
-status: proposed
+status: done
 created: 2026-12-09
 updated: 2026-12-09
 owner: "@oporpino"
@@ -206,34 +206,36 @@ Merge in this order: PR 1 → PR 2 → PR 3 → PR 4 → mover `v1` → PR 5
 
 # definition of done
 
-- [ ] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato)
-- [ ] Testes automáticos passando — `shellcheck` local verde e CI do PR verde (`unit-linux`, `unit-macos`, examples); a suíte completa roda só no CI
-- [ ] Toda task do "how" executada
-- [ ] Documentação atualizada (README, `docs/contract.md`, `.env.example` e `AGENTS.md` do lunetamagica)
-- [ ] Staging: `staging: none` (commons é biblioteca; o lunetamagica não muda telas)
-- [ ] Cada PR da sequência validado isoladamente (build e testes verdes sem os PRs seguintes)
-- [ ] Último PR liga a funcionalidade e remove código temporário (não há flag nem código temporário a remover)
-- [ ] `t_mode_default_container` e os `t_cr_*`/`t_hs_*` existentes verdes sem mudança de asserção, exceto o renomeado no PR 3 (cenário "default sem DEV_MODE")
-- [ ] `t_mode_from_dotenv` e `t_dotenv_get_parsing` verdes (cenário "DEV_MODE do .env")
-- [ ] `t_mode_cli_overrides_dotenv` verde e `make core.console DEV_MODE=container` com `.env` em host vai ao container no lunetamagica (cenário "precedência")
-- [ ] `t_mode_invalid_fails_before_docker` verde (cenário "valor inválido")
-- [ ] `t_mode_host_runs_deps_up_then_host` verde (cenário "host sobe as dependências")
-- [ ] `t_mode_host_remote_env_no_deps` verde (cenário "host com ambiente remoto")
-- [ ] `t_mode_host_hook_runs_on_host` verde para lint, audit e test (cenário "hooks no host")
-- [ ] `t_mode_host_shell_on_host` verde (cenário "shell no host")
-- [ ] `t_mode_native_never_calls_docker` e `t_mode_native_dbcheck_warns` verdes (cenário "native")
-- [ ] `t_cr_service_with_non_local_env_runs_in_compose` verde (cenário "ENV não local no container")
-- [ ] `t_cr_restricted_env_guard_before_docker` e `t_cr_restricted_env_confirm_runs_in_compose` verdes (cenário "produção exige confirmação")
-- [ ] `t_cr_local_env_keeps_deps` e `t_hs_check_env_keeps_deps` verdes (env local e de check no container não mudam)
-- [ ] `t_up_container_deps_and_app`, `t_up_container_skips_module_without_start` e `t_down_all_profiles` verdes (cenário "make up no container")
-- [ ] `t_up_host_deps_only` verde (cenário "make up no host")
-- [ ] `t_up_native_noop` verde (cenário "make up no native")
-- [ ] `t_aimode_keys_lists_names` verde e `make core.keys` sob agente real no lunetamagica lista nomes (cenário "keys sob agente")
-- [ ] `t_mode_host_aimode_runs` verde e `make core.test.diff DEV_MODE=host` rodado por um agente no lunetamagica passa sem "modo de agente" (cenário "run e hook no host sob agente")
-- [ ] CI `unit-macos` e `unit-linux` verdes no PR 4 (cenário "macOS e Linux")
-- [ ] Tag `v1` contém o merge do PR 4 (`git rev-parse v1` = merge do PR 4 em `origin/main`)
-- [ ] Submodule `.commons` do lunetamagica no commit de `v1` e PR 5 mergeado com CI verde
-- [ ] Banner `FINISHED` impresso como última saída (`br4zz4:finish`, Step 7), só com todos os itens acima marcados
+- [x] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato)
+- [x] Testes automáticos passando — `shellcheck` local verde e CI do PR verde (`unit-linux`, `unit-macos`, examples); a suíte completa roda só no CI
+- [x] Toda task do "how" executada
+- [x] Documentação atualizada (README, `docs/contract.md`, `.env.example` e `AGENTS.md` do lunetamagica)
+- [x] Staging: `staging: none` (commons é biblioteca; o lunetamagica não muda telas)
+- [x] Cada PR da sequência validado isoladamente (build e testes verdes sem os PRs seguintes)
+- [x] Último PR liga a funcionalidade e remove código temporário (não há flag nem código temporário a remover)
+- [x] `t_mode_default_container` e os `t_cr_*`/`t_hs_*` existentes verdes sem mudança de asserção, exceto o renomeado no PR 3 (cenário "default sem DEV_MODE")
+- [x] `t_mode_from_dotenv` e `t_dotenv_get_parsing` verdes (cenário "DEV_MODE do .env")
+- [x] `t_mode_cli_overrides_dotenv` verde e `make core.console DEV_MODE=container` com `.env` em host vai ao container no lunetamagica (cenário "precedência")
+- [x] `t_mode_invalid_fails_before_docker` verde (cenário "valor inválido")
+- [x] `t_mode_host_runs_deps_up_then_host` verde (cenário "host sobe as dependências")
+- [x] `t_mode_host_remote_env_no_deps` verde (cenário "host com ambiente remoto")
+- [x] `t_mode_host_hook_runs_on_host` verde para lint, audit e test (cenário "hooks no host")
+- [x] `t_mode_host_shell_on_host` verde (cenário "shell no host")
+- [x] `t_mode_native_never_calls_docker` e `t_mode_native_dbcheck_warns` verdes (cenário "native")
+- [x] `t_cr_service_with_non_local_env_runs_in_compose` verde (cenário "ENV não local no container")
+- [x] `t_cr_restricted_env_guard_before_docker` e `t_cr_restricted_env_confirm_runs_in_compose` verdes (cenário "produção exige confirmação")
+- [x] `t_cr_local_env_keeps_deps` e `t_hs_check_env_keeps_deps` verdes (env local e de check no container não mudam)
+- [x] `t_up_container_deps_and_app`, `t_up_container_skips_module_without_start` e `t_down_all_profiles` verdes (cenário "make up no container")
+- [x] `t_up_host_deps_only` verde (cenário "make up no host")
+- [x] `t_up_native_noop` verde (cenário "make up no native")
+- [x] `t_aimode_keys_lists_names` verde e `make core.keys` sob agente real no lunetamagica lista nomes (cenário "keys sob agente")
+- [x] `t_mode_host_aimode_runs` verde e `make core.test.diff DEV_MODE=host` rodado por um agente no lunetamagica passa sem "modo de agente" (cenário "run e hook no host sob agente")
+- [x] CI `unit-macos` e `unit-linux` verdes no PR 4 (cenário "macOS e Linux")
+- [x] Tag `v1` contém o merge do PR 4 (`git rev-parse v1` = merge do PR 4 em `origin/main`)
+- [x] Submodule `.commons` do lunetamagica no commit de `v1` e PR 5 mergeado com CI verde
+- [x] Banner `FINISHED` impresso como última saída (`br4zz4:finish`, Step 7), só com todos os itens acima marcados
+
+Evidências: PRs #17 #18 #19 #20 mergeados (CI `unit-linux` e `unit-macos` verdes em cada head; a `main` a786534 verde após re-executar o `unit-macos`, cancelado por falha de runner); `v1` = a786534; lunetamagica PR #504 mergeado (CI `check/pr` verde); `make core.keys` sob agente lista nomes; `make core.test.diff DEV_MODE=host` sobe as deps e roda no host sob agente; `DEV_MODE=local` falha com a mensagem; `make up DEV_MODE=native` imprime `nada a subir`; staging `/up` 200 (sem telas afetadas). Follow-up: brazza-tech/lunetamagica#503 (gcloud na imagem dev).
 
 ## documentation
 
