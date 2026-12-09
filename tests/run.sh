@@ -1726,7 +1726,7 @@ t_down_without_volumes() {
   cm "$BIN" down
   # assert
   rc_ok
-  log_has "docker compose down --remove-orphans"
+  log_has "docker compose --profile * down --remove-orphans"
   log_lacks " -v"
   log_lacks "--volumes"
   log_has "COMPOSE_PROJECT_NAME=demo"
@@ -1818,7 +1818,7 @@ t_make_down() {
   cm make --no-print-directory down
   # assert
   rc_ok
-  log_has "docker compose down --remove-orphans"
+  log_has "docker compose --profile * down --remove-orphans"
   log_lacks "--volumes"
 }
 
@@ -4036,6 +4036,96 @@ run_case "dev mode: make repassa DEV_MODE" t_mode_make_passes_dev_mode
 run_case "dev mode: parser do .env" t_dotenv_get_parsing
 run_case "dev mode: inválido falha em keys, remote, secrets e db" t_mode_invalid_fails_other_commands
 run_case "dev mode: native shell avisa se o banco não responde" t_mode_native_shell_dbcheck_warns
+
+up_app_setup() {
+  cr_setup
+  printf '#!/bin/sh\nexit 0\n' >"$IMG_CODE/run/start"
+  chmod +x "$IMG_CODE/run/start"
+}
+
+t_up_container_deps_and_app() {
+  # arrange
+  up_app_setup
+  # act
+  cm "$BIN" up
+  # assert
+  rc_ok
+  log_has "docker compose up -d --wait"
+  log_has "docker build"
+  log_has "docker compose up -d --wait core"
+  deps=$(cr_line "docker compose up -d --wait$")
+  build=$(cr_line "docker build")
+  app=$(cr_line "docker compose up -d --wait core")
+  [ -n "$deps" ] || diag "up das deps não chamado"
+  [ "${deps:-99}" -lt "${build:-0}" ] || diag "deps ($deps) não vieram antes do build ($build)"
+  [ "${build:-99}" -lt "${app:-0}" ] || diag "build ($build) não veio antes do up do app ($app)"
+}
+
+t_up_container_with_args_only_those_services() {
+  # arrange
+  up_app_setup
+  # act
+  cm "$BIN" up database
+  # assert
+  rc_ok
+  log_has "docker compose up -d --wait database"
+  log_lacks "docker build"
+  log_lacks "docker compose up -d --wait core"
+}
+
+t_up_container_skips_module_without_start() {
+  # arrange
+  cr_setup
+  # act
+  cm env FAKE_COMPOSE_SERVICES=core,plain "$BIN" up
+  # assert
+  rc_ok
+  log_has "docker compose up -d --wait"
+  log_lacks "docker build"
+  log_lacks "docker compose up -d --wait core"
+  log_lacks "docker compose up -d --wait plain"
+}
+
+t_up_host_deps_only() {
+  # arrange
+  up_app_setup
+  # act
+  cm DEV_MODE=host "$BIN" up
+  # assert
+  rc_ok
+  log_has "docker compose up -d --wait"
+  log_lacks "docker build"
+  log_lacks "docker compose up -d --wait core"
+}
+
+t_up_native_noop() {
+  # arrange
+  up_app_setup
+  # act
+  cm DEV_MODE=native "$BIN" up
+  # assert
+  rc_ok
+  grep -qF "commons: DEV_MODE=native, nada a subir" "$C/out" "$C/err" || diag "sem a mensagem de native"
+  log_lacks "docker"
+}
+
+t_down_all_profiles() {
+  # arrange
+  install_docker
+  # act
+  cm "$BIN" down
+  # assert
+  rc_ok
+  log_has "docker compose --profile * down --remove-orphans"
+  log_lacks "--volumes"
+}
+
+run_case "up: container sobe deps e depois o app" t_up_container_deps_and_app
+run_case "up: container com args sobe só os serviços pedidos" t_up_container_with_args_only_those_services
+run_case "up: container ignora módulo sem run/start" t_up_container_skips_module_without_start
+run_case "up: host só sobe deps" t_up_host_deps_only
+run_case "up: native não faz nada" t_up_native_noop
+run_case "down: derruba todos os profiles" t_down_all_profiles
 
 printf '1..%s\n' "$N"
 printf '# passed %s, failed %s\n' "$PASSED" "$FAILED"
