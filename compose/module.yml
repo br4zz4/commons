@@ -21,6 +21,7 @@ services:
   module:
     profiles: [tools]
     working_dir: /source
+    command: ["./run/start"]
     env_file:
       - ../../.env
     environment:

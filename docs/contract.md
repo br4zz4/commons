@@ -48,7 +48,18 @@ A missing required key fails with `commons: commons.ctx sem <KEY>`; an environme
    The code-side scope also becomes `WARD_CONTEXT` (the scope without the vault prefix, e.g. `secrets.core.code.staging`) unless the caller already set it, so the app knows which scope it runs in.
 5. Guard: a restricted environment asks for `COMMONS_PROJECT` on a TTY, requires `CONFIRM=<project>` without one, and skips the question when `GITHUB_ACTIONS=true`.
 6. Toolchain: every script runs under `mise exec -C <dir>`; a directory without `mise.toml` fails.
-7. Parity with the pipeline: cwd is the side directory, with `MODULE`, `ENVIRONMENT`, `TAG` and `CI_CACHE_DIR=<dir>/.ci-cache`.
+7. Container: `ENVIRONMENT` and `WARD_CONTEXT` of a remote environment are passed with `-e` and the dependencies are not started (`--no-deps`).
+8. Parity with the pipeline: cwd is the side directory, with `MODULE`, `ENVIRONMENT`, `TAG` and `CI_CACHE_DIR=<dir>/.ci-cache`.
+
+## Dev mode
+
+| term | meaning |
+|---|---|
+| dev mode | where the app and its dependencies run in development: `container` (app and dependencies in docker), `host` (app on the machine, dependencies in docker, brought up automatically) or `native` (everything on the machine, docker never called) |
+| dependencies | services of `compose.yml` outside the `tools` profile (database, mail, cache) |
+| environment (`ENV`) | which secrets and `ENVIRONMENT` a command uses; independent of the dev mode |
+
+`DEV_MODE` is resolved as: environment or `make` line > `DEV_MODE=` in the `.env` at the project root > `container`; an unknown value fails before docker or ward run. It applies to `run`, the `lint`/`audit`/`test` hooks, `shell` and `up`. In `container` a module with a compose service runs every `run/*` in it, for any environment; outside `COMMONS_ENV_LOCAL` and `COMMONS_ENV_CHECK` it runs with `--no-deps`, `ENVIRONMENT` and `WARD_CONTEXT` of that environment, after the confirmation guard on the host.
 
 ## Ops hooks
 

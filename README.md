@@ -44,10 +44,10 @@ Comment out `COMMONS_VAULT` for a project without ward. See `docs/contract.md` f
 | `<m>.shell` `<m>.db` `<m>.keys` | shell, `psql "$DATABASE_URL"`, key names of the scope |
 | `<m>.remote` `<m>.secrets` | `<infra>/ops/remote.sh`, secret push through `<infra>/ops/secrets.sh` |
 | `build-image <m> <dev\|release>` | module image (see Images; run `commons build-image` directly) |
-| `up` `down` `logs` | compose services |
+| `up` `down` `logs` | compose services (`up` follows `DEV_MODE`, see Dev mode) |
 | `conform` `git.origin.setup` `commons.update` `help` | project checks and maintenance |
 
-Every command takes `ENV=`, `ARGS=` and, for restricted environments, `CONFIRM=<project>`.
+Every command takes `ENV=`, `ARGS=`, `DEV_MODE=` and, for restricted environments, `CONFIRM=<project>`.
 
 ## Images
 
@@ -104,11 +104,31 @@ The database reads `DATABASE_PORT`, `DATABASE_USERNAME` and `DATABASE_PASSWORD` 
 
 There is no Redis by default: Rails projects use Solid Cache and Solid Queue on Postgres. `cache.yml` is opt-in: declare `redis` in the module `services` of `.github/modules.json` (or include `.commons/compose/cache.yml` by hand, port `COMMONS_CACHE_PORT`) and record the exception in an ADR.
 
-`commons run <module> <script>` runs the script in the module's compose service when `compose.yml` has a service named like the module (profiles included). It builds the dev image (`commons build-image <module> dev`, cached) and runs `docker compose run --rm --service-ports <module> ./run/<script>`, so the service's `depends_on` brings the dependencies up (the compose file owns them; commons never starts services on its own). Only when the resolved environment is `COMMONS_ENV_LOCAL`: with any other `ENV` (for example `make core.console ENV=staging`) the script runs on the host with that scope loaded and `ENVIRONMENT` set, because the dev container knows only the local environment. Without such a service the script runs on the host as before.
+`commons run <module> <script>` runs the script in the module's compose service when `compose.yml` has a service named like the module (profiles included). It builds the dev image (`commons build-image <module> dev`, cached) and runs `docker compose run --rm --service-ports <module> ./run/<script>`, so the service's `depends_on` brings the dependencies up. With any other `ENV` (for example `make core.console ENV=staging`) the script still runs in the container, with `--no-deps`, `ENVIRONMENT` and `WARD_CONTEXT` of that environment (a restricted environment asks for confirmation on the host before docker). Without such a service the script runs on the host as before.
 
 `lint`, `audit` and `test` use `<code>/run/<step>` when it exists: in the compose service's container when there is one (as above), and the pipeline runs that same script on the host. Without `run/<step>` they fall back to `<code>/ci/checks/<step>.sh`. `build`, `validate` and `plan` are unchanged.
 
 `commons shell <module>` opens a `zsh` (or `$COMMONS_SHELL`) in that same service after building the dev image, and always exits 0 (the exit status of the last command typed in an interactive shell is not an error). A module `run/shell` overrides it. Only `start` and `server` publish the service ports; every other script runs without them, so two runs never fight over a port.
+
+### Dev mode
+
+`DEV_MODE` says where the app and its dependencies run in development; `ENV` says only which secrets are loaded. Precedence: `DEV_MODE` in the environment or on the `make` line > `DEV_MODE=` in the `.env` at the project root > `container`. Any other value fails with `commons: DEV_MODE <x> inválido (container|host|native)`.
+
+```
+# DEV_MODE: onde o app e as dependências rodam (default: container)
+#   container  app e dependências no docker
+#   host       app na máquina, dependências no docker (sobem sozinhas)
+#   native     app e dependências na máquina, nenhum docker
+# DEV_MODE=container
+```
+
+| `DEV_MODE` | `<m>.<run>`, `<m>.lint\|audit\|test`, `<m>.shell` | `make up` |
+|---|---|---|
+| `container` | in the module's compose service | dependencies, then each module with a service and `run/start` |
+| `host` | on the host with mise and ward; for the local and check environments the dependencies (services outside the `tools` profile) are brought up first with `docker compose up -d --wait` | dependencies only |
+| `native` | on the host; warns when `DATABASE_HOST`/`DATABASE_PORT` of the `.env` do not accept a connection; docker is never called | prints `commons: DEV_MODE=native, nada a subir` |
+
+`make down` runs `docker compose --profile '*' down --remove-orphans`, so the app started by `make up` goes down with the dependencies.
 
 ### Module base service
 
@@ -125,7 +145,7 @@ services:
       - ./modules/core/code:/source
 ```
 
-It brings `working_dir`, the root `.env`, `DATABASE_HOST`, `SMTP_HOST`, the ward wiring, the `WEB_PORT` mapping, the read-only vault and `depends_on: database (healthy)`. Relative paths resolve against `.commons/compose/`, so it expects the commons at `.commons/` in the project root.
+It brings `working_dir`, `command: ["./run/start"]` (used by `make up`; `commons run` overrides it), the root `.env`, `DATABASE_HOST`, `SMTP_HOST`, the ward wiring, the `WEB_PORT` mapping, the read-only vault and `depends_on: database (healthy)`. Relative paths resolve against `.commons/compose/`, so it expects the commons at `.commons/` in the project root.
 
 ### Build-time placeholders
 

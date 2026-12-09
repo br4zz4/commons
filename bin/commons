@@ -214,13 +214,25 @@ compose_check() {
 }
 
 cmd_up() {
+  if [ "$COMMONS_DEV_MODE" = native ]; then
+    printf 'commons: DEV_MODE=native, nada a subir\n'
+    exit 0
+  fi
   compose_check
-  exec docker compose up -d --wait "$@"
+  docker compose up -d --wait "$@" || exit 1
+  [ "$COMMONS_DEV_MODE" = container ] || exit 0
+  for module in $(python3 -I "$COMMONS_HOME/lib/modules.py" "$COMMONS_ROOT" list); do
+    dir=$(commons_dir "$module" code)
+    [ -f "$dir/run/start" ] || continue
+    compose_has_service "$module" || continue
+    "$COMMONS_HOME/bin/commons" build-image "$module" dev >/dev/null || commons_die "falhou ao construir a imagem de $module"
+    docker compose up -d --wait "$module" || exit 1
+  done
 }
 
 cmd_down() {
   compose_check
-  exec docker compose down --remove-orphans "$@"
+  exec docker compose --profile '*' down --remove-orphans "$@"
 }
 
 cmd_logs() {
