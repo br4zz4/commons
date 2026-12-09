@@ -4061,6 +4061,18 @@ t_up_container_deps_and_app() {
   [ "${build:-99}" -lt "${app:-0}" ] || diag "build ($build) não veio antes do up do app ($app)"
 }
 
+t_up_container_with_args_only_those_services() {
+  # arrange
+  up_app_setup
+  # act
+  cm "$BIN" up database
+  # assert
+  rc_ok
+  log_has "docker compose up -d --wait database"
+  log_lacks "docker build"
+  log_lacks "docker compose up -d --wait core"
+}
+
 t_up_container_skips_module_without_start() {
   # arrange
   cr_setup
@@ -4109,6 +4121,7 @@ t_down_all_profiles() {
 }
 
 run_case "up: container sobe deps e depois o app" t_up_container_deps_and_app
+run_case "up: container com args sobe só os serviços pedidos" t_up_container_with_args_only_those_services
 run_case "up: container ignora módulo sem run/start" t_up_container_skips_module_without_start
 run_case "up: host só sobe deps" t_up_host_deps_only
 run_case "up: native não faz nada" t_up_native_noop

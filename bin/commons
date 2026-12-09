@@ -220,7 +220,7 @@ cmd_up() {
   fi
   compose_check
   docker compose up -d --wait "$@" || exit 1
-  [ "$COMMONS_DEV_MODE" = container ] || exit 0
+  [ "$COMMONS_DEV_MODE" = container ] && [ "$#" -eq 0 ] || exit 0
   for module in $(python3 -I "$COMMONS_HOME/lib/modules.py" "$COMMONS_ROOT" list); do
     dir=$(commons_dir "$module" code)
     [ -f "$dir/run/start" ] || continue
