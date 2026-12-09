@@ -27,6 +27,10 @@ case "$1" in
     exec "$@"
     ;;
   catalog)
+    if [ "${FAKE_WARD_CATALOG_FAIL-}" = 1 ]; then
+      echo "ward: age decrypt: incorrect identity" >&2
+      exit 1
+    fi
     if [ "${FAKE_WARD_NOKEY-}" = 1 ]; then
       echo "missing key for vault restricted — 3 file(s) skipped" >&2
       echo "ward: key not found: restricted.secrets.core.code.prod" >&2
