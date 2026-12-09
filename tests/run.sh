@@ -4127,6 +4127,398 @@ run_case "up: host só sobe deps" t_up_host_deps_only
 run_case "up: native não faz nada" t_up_native_noop
 run_case "down: derruba todos os profiles" t_down_all_profiles
 
+wt_git() {
+  git -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
+}
+
+wt_root_setup() {
+  R="$C/root"
+  mkdir -p "$R"
+  cp -R "$P/." "$R/"
+  {
+    printf 'DATABASE_PORT=4005\n'
+    printf 'SMTP_PORT=1025\n'
+    printf 'MAIL_PORT=8025\n'
+    printf 'DATABASE_URL=postgres://u:p@localhost:4005/db\n'
+    printf 'SMTP_URL=smtp://localhost:1025\n'
+    printf 'APP_NAME=demo\n'
+    printf 'OTHER=localhost:9999\n'
+  } >"$R/.env"
+  (
+    cd "$R" || exit 1
+    wt_git init -q -b main .
+    printf '.env\n.ward\n.worktrees/\n' >.gitignore
+    wt_git add -A >/dev/null
+    wt_git commit -q -m init
+  ) >/dev/null 2>&1
+  WT="$R/.worktrees/x-1-red"
+  (cd "$R" && wt_git worktree add -q -b x-1-red "$WT") >/dev/null 2>&1
+  WT=$(phys "$WT")
+}
+
+cmw() {
+  ( cd "$WT" && env "$@" ) </dev/null >"$C/out" 2>"$C/err"
+  RC=$?
+}
+
+cmr() {
+  ( cd "$R" && env "$@" ) </dev/null >"$C/out" 2>"$C/err"
+  RC=$?
+}
+
+env_has() {
+  grep -qxF -- "$2" "$1/.env" || diag "$1/.env sem a linha '$2'; .env: $(tr '\n' '|' <"$1/.env" 2>/dev/null)"
+}
+
+wt_snapshot() {
+  (cd "$1" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | while read -r f; do printf '%s %s\n' "$f" "$(cksum <"$f")"; done)
+}
+
+t_worktree_setup_ports_and_env() {
+  # arrange
+  wt_root_setup
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  env_has "$WT" "DATABASE_PORT=4205"
+  env_has "$WT" "SMTP_PORT=1225"
+  env_has "$WT" "MAIL_PORT=8225"
+  env_has "$WT" "DATABASE_URL=postgres://u:p@localhost:4205/db"
+  env_has "$WT" "SMTP_URL=smtp://localhost:1225"
+  env_has "$WT" "APP_NAME=demo"
+  env_has "$WT" "OTHER=localhost:9999"
+}
+
+t_worktree_setup_root_untouched() {
+  # arrange
+  wt_root_setup
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  env_has "$R" "DATABASE_PORT=4005"
+  env_has "$R" "SMTP_PORT=1025"
+  env_has "$R" "DATABASE_URL=postgres://u:p@localhost:4005/db"
+  [ ! -e "$R/.commons-worktree" ] || diag "raiz ganhou .commons-worktree"
+}
+
+t_worktree_setup_writes_marker() {
+  # arrange
+  wt_root_setup
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  grep -qxF "COMMONS_WORKTREE=x-1-red" "$WT/.commons-worktree" 2>/dev/null || diag "marker sem COMMONS_WORKTREE=x-1-red"
+  grep -qxF "COMMONS_WORKTREE_SLOT=2" "$WT/.commons-worktree" 2>/dev/null || diag "marker sem COMMONS_WORKTREE_SLOT=2"
+}
+
+t_worktree_setup_copies_ward() {
+  # arrange
+  wt_root_setup
+  mkdir -p "$R/.ward"
+  printf 'cfg\n' >"$R/.ward/config.yaml"
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  [ -f "$WT/.ward/config.yaml" ] || diag ".ward não foi copiado"
+}
+
+t_worktree_setup_without_ward() {
+  # arrange
+  wt_root_setup
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  [ ! -e "$WT/.ward" ] || diag ".ward apareceu sem existir na raiz"
+}
+
+t_worktree_setup_inits_submodules() {
+  # arrange
+  wt_root_setup
+  cat >"$C/fakebin/git" <<'SH'
+#!/bin/sh
+case "$*" in
+  *submodule*) printf 'git %s\n' "$*" >>"$FAKE_LOG"; exit 0 ;;
+esac
+PATH="$FAKE_ORIG_PATH" exec git "$@"
+SH
+  chmod +x "$C/fakebin/git"
+  # act
+  cmw FAKE_ORIG_PATH="$ORIG_PATH" "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  log_has "git submodule update --init --recursive"
+}
+
+t_worktree_setup_compose_project() {
+  # arrange
+  wt_root_setup
+  install_docker
+  # act
+  cmw "$BIN" worktree-setup 2
+  rc_ok
+  : >"$FAKE_LOG"
+  cmw "$BIN" up
+  # assert
+  rc_ok
+  log_has "COMPOSE_PROJECT_NAME=demo-x-1-red"
+  : >"$FAKE_LOG"
+  cmr "$BIN" up
+  rc_ok
+  log_has "COMPOSE_PROJECT_NAME=demo"
+  log_lacks "demo-x-1-red"
+}
+
+t_worktree_setup_hooks_order() {
+  # arrange
+  wt_root_setup
+  mkdir -p "$R/.project/worktree" "$R/modules/core/code/run"
+  for n in b a; do
+    printf '#!/bin/sh\nprintf "project-%s %%s %%s\\n" "$COMMONS_WORKTREE" "$COMMONS_WORKTREE_SLOT" >>"$HOOK_OUT"\n' "$n" >"$R/.project/worktree/$n.sh"
+  done
+  printf '#!/bin/sh\nprintf "module %%s %%s\\n" "$COMMONS_WORKTREE" "$COMMONS_WORKTREE_SLOT" >>"$HOOK_OUT"\n' >"$R/modules/core/code/run/worktree.setup"
+  chmod +x "$R/.project/worktree/"*.sh "$R/modules/core/code/run/worktree.setup"
+  (cd "$R" && wt_git add -A >/dev/null && wt_git commit -q -m hooks && cd "$WT" && wt_git merge -q main) >/dev/null 2>&1
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  hook_has "project-a x-1-red 2"
+  hook_has "project-b x-1-red 2"
+  hook_has "module x-1-red 2"
+  order=$(tr '\n' '|' <"$HOOK_OUT" 2>/dev/null)
+  [ "$order" = "project-a x-1-red 2|project-b x-1-red 2|module x-1-red 2|" ] || diag "ordem dos hooks errada: $order"
+}
+
+t_worktree_setup_missing_slot() {
+  # arrange
+  wt_root_setup
+  before=$(wt_snapshot "$WT")
+  # act
+  cmw "$BIN" worktree-setup
+  # assert
+  rc_fail
+  err_has "commons: worktree-setup exige SLOT=<1..10>"
+  [ "$before" = "$(wt_snapshot "$WT")" ] || diag "worktree foi alterada"
+}
+
+t_worktree_setup_slot_zero() {
+  # arrange
+  wt_root_setup
+  before=$(wt_snapshot "$WT")
+  # act
+  cmw "$BIN" worktree-setup 0
+  # assert
+  rc_fail
+  err_has "commons: SLOT fora de 1..10"
+  [ "$before" = "$(wt_snapshot "$WT")" ] || diag "worktree foi alterada"
+}
+
+t_worktree_setup_slot_eleven() {
+  # arrange
+  wt_root_setup
+  before=$(wt_snapshot "$WT")
+  # act
+  cmw "$BIN" worktree-setup 11
+  # assert
+  rc_fail
+  err_has "commons: SLOT fora de 1..10"
+  [ "$before" = "$(wt_snapshot "$WT")" ] || diag "worktree foi alterada"
+}
+
+t_worktree_setup_slot_not_number() {
+  # arrange
+  wt_root_setup
+  before=$(wt_snapshot "$WT")
+  # act
+  cmw "$BIN" worktree-setup abc
+  # assert
+  rc_fail
+  err_has "commons: SLOT fora de 1..10"
+  [ "$before" = "$(wt_snapshot "$WT")" ] || diag "worktree foi alterada"
+}
+
+t_worktree_setup_on_root() {
+  # arrange
+  wt_root_setup
+  before=$(wt_snapshot "$R")
+  # act
+  cmr "$BIN" worktree-setup 2
+  # assert
+  rc_fail
+  err_has "commons: worktree-setup só roda dentro de uma worktree"
+  [ "$before" = "$(wt_snapshot "$R")" ] || diag "raiz foi alterada"
+}
+
+t_worktree_setup_port_overflow() {
+  # arrange
+  wt_root_setup
+  printf 'DATABASE_PORT=65000\n' >"$R/.env"
+  before=$(wt_snapshot "$WT")
+  # act
+  cmw "$BIN" worktree-setup 10
+  # assert
+  rc_fail
+  err_has "commons: porta DATABASE_PORT=66000 passa de 65535"
+  [ "$before" = "$(wt_snapshot "$WT")" ] || diag "worktree foi alterada"
+}
+
+t_worktree_teardown_removes_project() {
+  # arrange
+  wt_root_setup
+  install_docker
+  printf 'services: {}\n' >"$WT/compose.yml"
+  printf 'COMMONS_WORKTREE=x-1-red\nCOMMONS_WORKTREE_SLOT=2\n' >"$WT/.commons-worktree"
+  # act
+  cmw "$BIN" worktree-teardown
+  # assert
+  rc_ok
+  log_has "down"
+  log_has "--volumes"
+  log_has "--remove-orphans"
+  log_has "COMPOSE_PROJECT_NAME=demo-x-1-red"
+}
+
+t_worktree_teardown_on_root() {
+  # arrange
+  wt_root_setup
+  install_docker
+  # act
+  cmr "$BIN" worktree-teardown
+  # assert
+  rc_fail
+  err_has "commons: worktree-teardown só roda dentro de uma worktree"
+  log_lacks "docker compose"
+}
+
+t_worktree_teardown_empty_name() {
+  # arrange
+  wt_root_setup
+  install_docker
+  printf 'services: {}\n' >"$WT/compose.yml"
+  printf 'COMMONS_WORKTREE_SLOT=2\n' >"$WT/.commons-worktree"
+  # act
+  cmw "$BIN" worktree-teardown
+  # assert
+  rc_fail
+  err_has "commons: worktree-teardown: .commons-worktree sem COMMONS_WORKTREE"
+  log_lacks "docker compose"
+}
+
+t_worktree_teardown_without_compose() {
+  # arrange
+  wt_root_setup
+  install_docker
+  printf 'COMMONS_WORKTREE=x-1-red\nCOMMONS_WORKTREE_SLOT=2\n' >"$WT/.commons-worktree"
+  # act
+  cmw "$BIN" worktree-teardown
+  # assert
+  rc_ok
+  err_has "aviso"
+  [ ! -e "$WT/.commons-worktree" ] || diag ".commons-worktree não foi removido"
+  log_lacks "down"
+}
+
+t_worktree_teardown_docker_unavailable() {
+  # arrange
+  wt_root_setup
+  cat >"$C/fakebin/docker" <<'SH'
+#!/bin/sh
+printf 'docker %s\n' "$*" >>"$FAKE_LOG"
+[ "$1" = info ] && exit 1
+exit 0
+SH
+  chmod +x "$C/fakebin/docker"
+  printf 'services: {}\n' >"$WT/compose.yml"
+  printf 'COMMONS_WORKTREE=x-1-red\nCOMMONS_WORKTREE_SLOT=2\n' >"$WT/.commons-worktree"
+  # act
+  cmw "$BIN" worktree-teardown
+  # assert
+  rc_ok
+  err_has "aviso"
+  [ ! -e "$WT/.commons-worktree" ] || diag ".commons-worktree não foi removido"
+  log_lacks "down"
+}
+
+t_worktree_setup_invalid_name() {
+  # arrange
+  wt_root_setup
+  BAD="$R/.worktrees/Bad.Name"
+  (cd "$R" && wt_git worktree add -q -b bad-name "$BAD") >/dev/null 2>&1
+  WT=$(phys "$BAD")
+  before=$(wt_snapshot "$WT")
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_fail
+  err_has "commons: nome da worktree inválido: Bad.Name"
+  [ "$before" = "$(wt_snapshot "$WT")" ] || diag "worktree foi alterada"
+}
+
+t_worktree_setup_url_no_cascade() {
+  # arrange
+  wt_root_setup
+  {
+    printf 'DATABASE_PORT=4005\n'
+    printf 'X_PORT=4205\n'
+    printf 'DATABASE_URL=postgres://u:p@localhost:4005/db\n'
+    printf 'X_URL=http://h:4205\n'
+  } >"$R/.env"
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  env_has "$WT" "DATABASE_PORT=4205"
+  env_has "$WT" "X_PORT=4405"
+  env_has "$WT" "DATABASE_URL=postgres://u:p@localhost:4205/db"
+  env_has "$WT" "X_URL=http://h:4405"
+}
+
+t_worktree_setup_submodule_failure_warns() {
+  # arrange
+  wt_root_setup
+  cat >"$C/fakebin/git" <<'SH'
+#!/bin/sh
+case "$*" in
+  *submodule*) exit 1 ;;
+esac
+PATH="$FAKE_ORIG_PATH" exec git "$@"
+SH
+  chmod +x "$C/fakebin/git"
+  # act
+  cmw FAKE_ORIG_PATH="$ORIG_PATH" "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  err_has "aviso"
+}
+
+run_case "worktree-setup: portas e URLs com base + SLOT*100" t_worktree_setup_ports_and_env
+run_case "worktree-setup: raiz não muda" t_worktree_setup_root_untouched
+run_case "worktree-setup: grava .commons-worktree" t_worktree_setup_writes_marker
+run_case "worktree-setup: copia .ward quando existe" t_worktree_setup_copies_ward
+run_case "worktree-setup: sem .ward não falha" t_worktree_setup_without_ward
+run_case "worktree-setup: inicializa submódulos" t_worktree_setup_inits_submodules
+run_case "worktree-setup: compose isolado por worktree" t_worktree_setup_compose_project
+run_case "worktree-setup: hooks em ordem de nome" t_worktree_setup_hooks_order
+run_case "worktree-setup: SLOT ausente" t_worktree_setup_missing_slot
+run_case "worktree-setup: SLOT 0" t_worktree_setup_slot_zero
+run_case "worktree-setup: SLOT 11" t_worktree_setup_slot_eleven
+run_case "worktree-setup: SLOT não numérico" t_worktree_setup_slot_not_number
+run_case "worktree-setup: checkout raiz" t_worktree_setup_on_root
+run_case "worktree-setup: porta acima de 65535" t_worktree_setup_port_overflow
+run_case "worktree-teardown: derruba projeto da worktree com volumes" t_worktree_teardown_removes_project
+run_case "worktree-teardown: checkout raiz" t_worktree_teardown_on_root
+run_case "worktree-teardown: marker sem COMMONS_WORKTREE" t_worktree_teardown_empty_name
+run_case "worktree-teardown: sem compose.yml avisa e limpa" t_worktree_teardown_without_compose
+run_case "worktree-teardown: docker indisponível avisa e limpa" t_worktree_teardown_docker_unavailable
+run_case "worktree-setup: nome de worktree inválido" t_worktree_setup_invalid_name
+run_case "worktree-setup: URL sem troca em cascata" t_worktree_setup_url_no_cascade
+run_case "worktree-setup: falha de submódulo avisa" t_worktree_setup_submodule_failure_warns
+
 printf '1..%s\n' "$N"
 printf '# passed %s, failed %s\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]

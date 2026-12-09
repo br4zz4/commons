@@ -10,6 +10,7 @@ export COMMONS_HOME COMMONS_ROOT
 . "$COMMONS_HOME/lib/print.sh"
 . "$COMMONS_HOME/lib/ctx.sh"
 . "$COMMONS_HOME/lib/image.sh"
+. "$COMMONS_HOME/lib/worktree.sh"
 . "$COMMONS_HOME/lib/dotenv.sh"
 . "$COMMONS_HOME/lib/mode.sh"
 
@@ -210,6 +211,10 @@ compose_check() {
     commons_die "docker compose >= 2.20"
   fi
   COMPOSE_PROJECT_NAME="$COMMONS_PROJECT"
+  if [ -f "$COMMONS_ROOT/.commons-worktree" ]; then
+    wt_name=$(grep '^COMMONS_WORKTREE=' "$COMMONS_ROOT/.commons-worktree" | head -n 1 | cut -d= -f2-)
+    [ -z "$wt_name" ] || COMPOSE_PROJECT_NAME="$COMMONS_PROJECT-$wt_name"
+  fi
   export COMPOSE_PROJECT_NAME
 }
 
@@ -264,6 +269,7 @@ cmd_help() {
   printf '  <m>.shell|db|keys|remote|secrets         shell, psql, key names, remote hook, secret push\n'
   printf '  build-image <m> <dev|release>            build the module image [--tag T] [--platform P] [--push] [--cache-ref R]\n'
   printf '  up|down|logs                             compose services\n'
+  printf '  worktree.setup SLOT=<1..10>|worktree.teardown   isolate ports and compose project of a git worktree\n'
   printf '  conform|git.origin.setup|commons.update      project checks and maintenance\n'
   [ -f "$COMMONS_ROOT/.github/modules.json" ] || return 0
   for module in $(python3 -I "$COMMONS_HOME/lib/modules.py" "$COMMONS_ROOT" list); do
@@ -283,6 +289,14 @@ cmd_help() {
   # shellcheck disable=SC2086
   targets=$(grep -hE '^[A-Za-z0-9_.-]+:.*##' $files | sed -e 's/:.*##[[:space:]]*/  /')
   [ -z "$targets" ] || printf '\nproject\n%s\n' "$targets"
+}
+
+cmd_worktree_setup() {
+  commons_worktree_setup "$@"
+}
+
+cmd_worktree_teardown() {
+  commons_worktree_teardown "$@"
 }
 
 cmd_conform() {
@@ -316,6 +330,8 @@ case "$command" in
   update) cmd_update ;;
   help | -h | --help) cmd_help ;;
   conform) cmd_conform ;;
+  worktree-setup) cmd_worktree_setup "$@" ;;
+  worktree-teardown) cmd_worktree_teardown "$@" ;;
   keys) [ "$#" -ge 1 ] || commons_die "uso: commons keys <módulo>"; cmd_keys "$@" ;;
   *) commons_die "comando $command desconhecido" ;;
 esac
