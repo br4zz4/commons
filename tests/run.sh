@@ -4371,6 +4371,7 @@ t_worktree_teardown_removes_project() {
   # arrange
   wt_root_setup
   install_docker
+  printf 'services: {}\n' >"$WT/compose.yml"
   printf 'COMMONS_WORKTREE=x-1-red\nCOMMONS_WORKTREE_SLOT=2\n' >"$WT/.commons-worktree"
   # act
   cmw "$BIN" worktree-teardown
@@ -4394,6 +4395,107 @@ t_worktree_teardown_on_root() {
   log_lacks "docker compose"
 }
 
+t_worktree_teardown_empty_name() {
+  # arrange
+  wt_root_setup
+  install_docker
+  printf 'services: {}\n' >"$WT/compose.yml"
+  printf 'COMMONS_WORKTREE_SLOT=2\n' >"$WT/.commons-worktree"
+  # act
+  cmw "$BIN" worktree-teardown
+  # assert
+  rc_fail
+  err_has "commons: worktree-teardown: .commons-worktree sem COMMONS_WORKTREE"
+  log_lacks "docker compose"
+}
+
+t_worktree_teardown_without_compose() {
+  # arrange
+  wt_root_setup
+  install_docker
+  printf 'COMMONS_WORKTREE=x-1-red\nCOMMONS_WORKTREE_SLOT=2\n' >"$WT/.commons-worktree"
+  # act
+  cmw "$BIN" worktree-teardown
+  # assert
+  rc_ok
+  err_has "aviso"
+  [ ! -e "$WT/.commons-worktree" ] || diag ".commons-worktree não foi removido"
+  log_lacks "down"
+}
+
+t_worktree_teardown_docker_unavailable() {
+  # arrange
+  wt_root_setup
+  cat >"$C/fakebin/docker" <<'SH'
+#!/bin/sh
+printf 'docker %s\n' "$*" >>"$FAKE_LOG"
+[ "$1" = info ] && exit 1
+exit 0
+SH
+  chmod +x "$C/fakebin/docker"
+  printf 'services: {}\n' >"$WT/compose.yml"
+  printf 'COMMONS_WORKTREE=x-1-red\nCOMMONS_WORKTREE_SLOT=2\n' >"$WT/.commons-worktree"
+  # act
+  cmw "$BIN" worktree-teardown
+  # assert
+  rc_ok
+  err_has "aviso"
+  [ ! -e "$WT/.commons-worktree" ] || diag ".commons-worktree não foi removido"
+  log_lacks "down"
+}
+
+t_worktree_setup_invalid_name() {
+  # arrange
+  wt_root_setup
+  BAD="$R/.worktrees/Bad.Name"
+  (cd "$R" && wt_git worktree add -q -b bad-name "$BAD") >/dev/null 2>&1
+  WT=$(phys "$BAD")
+  before=$(wt_snapshot "$WT")
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_fail
+  err_has "commons: nome da worktree inválido: Bad.Name"
+  [ "$before" = "$(wt_snapshot "$WT")" ] || diag "worktree foi alterada"
+}
+
+t_worktree_setup_url_no_cascade() {
+  # arrange
+  wt_root_setup
+  {
+    printf 'DATABASE_PORT=4005\n'
+    printf 'X_PORT=4205\n'
+    printf 'DATABASE_URL=postgres://u:p@localhost:4005/db\n'
+    printf 'X_URL=http://h:4205\n'
+  } >"$R/.env"
+  # act
+  cmw "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  env_has "$WT" "DATABASE_PORT=4205"
+  env_has "$WT" "X_PORT=4405"
+  env_has "$WT" "DATABASE_URL=postgres://u:p@localhost:4205/db"
+  env_has "$WT" "X_URL=http://h:4405"
+}
+
+t_worktree_setup_submodule_failure_warns() {
+  # arrange
+  wt_root_setup
+  cat >"$C/fakebin/git" <<'SH'
+#!/bin/sh
+case "$*" in
+  *submodule*) exit 1 ;;
+esac
+PATH="$FAKE_ORIG_PATH" exec git "$@"
+SH
+  chmod +x "$C/fakebin/git"
+  # act
+  cmw FAKE_ORIG_PATH="$ORIG_PATH" "$BIN" worktree-setup 2
+  # assert
+  rc_ok
+  err_has "aviso"
+}
+
 run_case "worktree-setup: portas e URLs com base + SLOT*100" t_worktree_setup_ports_and_env
 run_case "worktree-setup: raiz não muda" t_worktree_setup_root_untouched
 run_case "worktree-setup: grava .commons-worktree" t_worktree_setup_writes_marker
@@ -4410,6 +4512,12 @@ run_case "worktree-setup: checkout raiz" t_worktree_setup_on_root
 run_case "worktree-setup: porta acima de 65535" t_worktree_setup_port_overflow
 run_case "worktree-teardown: derruba projeto da worktree com volumes" t_worktree_teardown_removes_project
 run_case "worktree-teardown: checkout raiz" t_worktree_teardown_on_root
+run_case "worktree-teardown: marker sem COMMONS_WORKTREE" t_worktree_teardown_empty_name
+run_case "worktree-teardown: sem compose.yml avisa e limpa" t_worktree_teardown_without_compose
+run_case "worktree-teardown: docker indisponível avisa e limpa" t_worktree_teardown_docker_unavailable
+run_case "worktree-setup: nome de worktree inválido" t_worktree_setup_invalid_name
+run_case "worktree-setup: URL sem troca em cascata" t_worktree_setup_url_no_cascade
+run_case "worktree-setup: falha de submódulo avisa" t_worktree_setup_submodule_failure_warns
 
 printf '1..%s\n' "$N"
 printf '# passed %s, failed %s\n' "$PASSED" "$FAILED"
