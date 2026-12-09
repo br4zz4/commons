@@ -9,7 +9,7 @@ TMP=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 ORIG_PATH="$PATH"
 
-unset ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE
+unset ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE FAKE_WARD_CATALOG_FAIL
 
 N=0
 PASSED=0
@@ -516,6 +516,27 @@ t_keys_no_key_fails() {
   # assert
   rc_fail
   err_has "commons: sem acesso ao vault demo (falta a chave)"
+  never_leaks
+}
+
+t_keys_catalog_fails_with_message() {
+  # arrange
+  # act
+  cm FAKE_WARD_CATALOG_FAIL=1 "$BIN" keys core
+  # assert
+  rc_fail
+  err_has "falhou ao listar as chaves de"
+  err_has "incorrect identity"
+  never_leaks
+}
+
+t_keys_dedupes_groups() {
+  # arrange
+  # act
+  cm "FAKE_WARD_PAIRS=smtp.USER=sekret1\nsmtp.PASS=sekret2\nA=sekret3" "$BIN" keys core
+  # assert
+  rc_ok
+  [ "$(sort "$C/out" | tr '\n' ' ')" = "A smtp " ] || diag "stdout inesperado: $(tr '\n' '|' <"$C/out")"
   never_leaks
 }
 
@@ -1470,6 +1491,8 @@ run_case "keys via make core.keys" t_keys_via_make
 run_case "keys falha com escopo vazio" t_keys_empty_scope_fails
 run_case "keys falha sem a chave do vault" t_keys_no_key_fails
 run_case "keys: nomes limpos sem ANSI nem legenda" t_keys_clean_names
+run_case "keys falha com mensagem quando o catalog falha" t_keys_catalog_fails_with_message
+run_case "keys deduplica subgrupos" t_keys_dedupes_groups
 run_case "secrets: valor com = e espaços não quebra a detecção" t_secrets_value_with_equals_and_spaces
 run_case "secrets: valores com = e espaços passam" t_secrets_equals_value_ok
 run_case "keys respeita a guarda de ambiente restrito" t_keys_restricted_guard
