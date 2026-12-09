@@ -119,12 +119,17 @@ commons_catalog_json() {
 
 commons_scope_names() {
   prefix=$(printf '%s\n' "$1" | sed -e 's/\([^:]\):\([^:]\)/\1.\2/')
-  commons_catalog_json | python3 -I -c 'import json, sys
+  catalog=$(commons_catalog_json) || commons_die "falhou ao listar as chaves de $1"
+  printf '%s\n' "$catalog" | python3 -I -c 'import json, sys
 prefix = sys.argv[1] + "."
+seen = []
 for entry in json.load(sys.stdin):
     path = entry["path"]
     if path.startswith(prefix):
-        print(path[len(prefix):].split(".")[0])' "$prefix"
+        name = path[len(prefix):].split(".")[0]
+        if name not in seen:
+            seen.append(name)
+            print(name)' "$prefix"
 }
 
 commons_scope_missing() {

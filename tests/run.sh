@@ -9,7 +9,7 @@ TMP=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 ORIG_PATH="$PATH"
 
-unset DEV_MODE ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE
+unset DEV_MODE ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE FAKE_WARD_CATALOG_FAIL
 
 N=0
 PASSED=0
@@ -516,6 +516,27 @@ t_keys_no_key_fails() {
   # assert
   rc_fail
   err_has "commons: sem acesso ao vault demo (falta a chave)"
+  never_leaks
+}
+
+t_keys_catalog_fails_with_message() {
+  # arrange
+  # act
+  cm FAKE_WARD_CATALOG_FAIL=1 "$BIN" keys core
+  # assert
+  rc_fail
+  err_has "falhou ao listar as chaves de"
+  err_has "incorrect identity"
+  never_leaks
+}
+
+t_keys_dedupes_groups() {
+  # arrange
+  # act
+  cm "FAKE_WARD_PAIRS=smtp.USER=sekret1\nsmtp.PASS=sekret2\nA=sekret3" "$BIN" keys core
+  # assert
+  rc_ok
+  [ "$(sort "$C/out" | tr '\n' ' ')" = "A smtp " ] || diag "stdout inesperado: $(tr '\n' '|' <"$C/out")"
   never_leaks
 }
 
@@ -1470,6 +1491,8 @@ run_case "keys via make core.keys" t_keys_via_make
 run_case "keys falha com escopo vazio" t_keys_empty_scope_fails
 run_case "keys falha sem a chave do vault" t_keys_no_key_fails
 run_case "keys: nomes limpos sem ANSI nem legenda" t_keys_clean_names
+run_case "keys falha com mensagem quando o catalog falha" t_keys_catalog_fails_with_message
+run_case "keys deduplica subgrupos" t_keys_dedupes_groups
 run_case "secrets: valor com = e espaços não quebra a detecção" t_secrets_value_with_equals_and_spaces
 run_case "secrets: valores com = e espaços passam" t_secrets_equals_value_ok
 run_case "keys respeita a guarda de ambiente restrito" t_keys_restricted_guard
@@ -3924,6 +3947,17 @@ t_dotenv_get_parsing() {
   rc_ok
   md_is_host
   # act
+  dotenv_probe 'DEV_MODE="host" # x\n'
+  # assert
+  rc_ok
+  md_is_host
+  # act
+  dotenv_probe "DEV_MODE='native' # x\n"
+  # assert
+  rc_ok
+  hook_has "SCRIPT_RAN"
+  log_lacks "docker"
+  # act
   dotenv_probe 'DEV_MODE=native\nDEV_MODE=host\n'
   # assert
   rc_ok
@@ -3959,6 +3993,34 @@ t_dotenv_get_parsing() {
   log_lacks "docker"
 }
 
+t_mode_invalid_fails_other_commands() {
+  # arrange
+  md_setup
+  for cmd in keys remote secrets db; do
+    md_reset
+    # act
+    cm DEV_MODE=local "$BIN" "$cmd" core
+    # assert
+    rc_fail
+    err_has "commons: DEV_MODE local inválido (container|host|native)"
+    hook_not_ran
+    log_lacks "docker"
+  done
+}
+
+t_mode_native_shell_dbcheck_warns() {
+  # arrange
+  md_setup
+  printf 'DATABASE_HOST=nohost.invalid\nDATABASE_PORT=5432\n' >"$P/.env"
+  # act
+  cm DEV_MODE=native SHELL="$C/fakebin/recshell" "$BIN" shell core
+  # assert
+  rc_ok
+  err_has "commons: aviso:"
+  hook_ran
+  log_lacks "docker"
+}
+
 run_case "dev mode: default container sem DEV_MODE" t_mode_default_container
 run_case "dev mode: DEV_MODE do .env" t_mode_from_dotenv
 run_case "dev mode: ambiente vence o .env" t_mode_cli_overrides_dotenv
@@ -3972,6 +4034,8 @@ run_case "dev mode: native avisa se o banco não responde" t_mode_native_dbcheck
 run_case "dev mode: host sob modo de agente roda" t_mode_host_aimode_runs
 run_case "dev mode: make repassa DEV_MODE" t_mode_make_passes_dev_mode
 run_case "dev mode: parser do .env" t_dotenv_get_parsing
+run_case "dev mode: inválido falha em keys, remote, secrets e db" t_mode_invalid_fails_other_commands
+run_case "dev mode: native shell avisa se o banco não responde" t_mode_native_shell_dbcheck_warns
 
 printf '1..%s\n' "$N"
 printf '# passed %s, failed %s\n' "$PASSED" "$FAILED"
