@@ -10,6 +10,8 @@ export COMMONS_HOME COMMONS_ROOT
 . "$COMMONS_HOME/lib/print.sh"
 . "$COMMONS_HOME/lib/ctx.sh"
 . "$COMMONS_HOME/lib/image.sh"
+. "$COMMONS_HOME/lib/dotenv.sh"
+. "$COMMONS_HOME/lib/mode.sh"
 
 side_of_step() {
   case "$1" in
@@ -50,7 +52,7 @@ cmd_hook() {
   case "$step" in
     lint | audit | test)
       if [ -f "$dir/run/$step" ]; then
-        if compose_has_service "$module"; then
+        if [ "$COMMONS_DEV_MODE" = container ] && compose_has_service "$module"; then
           run_in_compose "$module" "$step" "$@"
         fi
         script="$dir/run/$step"
@@ -58,6 +60,9 @@ cmd_hook() {
       ;;
   esac
   commons_prepare "$module" "$side" "$(default_env_of_step "$step")"
+  case "$step" in
+    lint | audit | test) commons_host_prepare ;;
+  esac
   run_script "$dir" "$script" "$@"
 }
 
@@ -88,10 +93,11 @@ cmd_run() {
   shift 2
   commons_validate_module "$module"
   commons_resolve_env "$COMMONS_ENV_LOCAL"
-  if [ "$COMMONS_CURRENT_ENV" = "$COMMONS_ENV_LOCAL" ] && compose_has_service "$module"; then
+  if [ "$COMMONS_DEV_MODE" = container ] && [ "$COMMONS_CURRENT_ENV" = "$COMMONS_ENV_LOCAL" ] && compose_has_service "$module"; then
     run_in_compose "$module" "$name" "$@"
   fi
   commons_prepare "$module" code "$COMMONS_ENV_LOCAL"
+  commons_host_prepare
   dir=$(commons_dir "$module" code)
   run_script "$dir" "$dir/run/$name" "$@"
 }
@@ -103,13 +109,14 @@ cmd_shell() {
   if [ -f "$dir/run/shell" ]; then
     run_script "$dir" "$dir/run/shell"
   fi
-  if compose_has_service "$module"; then
+  if [ "$COMMONS_DEV_MODE" = container ] && compose_has_service "$module"; then
     compose_check
     "$COMMONS_HOME/bin/commons" build-image "$module" dev >/dev/null || commons_die "falhou ao construir a imagem de $module"
     cd "$COMMONS_ROOT"
     docker compose run --rm "$module" "${COMMONS_SHELL:-zsh}" || true
     exit 0
   fi
+  [ "$COMMONS_DEV_MODE" != host ] || commons_host_prepare
   CI_CACHE_DIR="$dir/.ci-cache"
   export CI_CACHE_DIR
   commons_run_in "$dir" sh -c 'sh "$0/lib/dbcheck.sh" warn; exec "$1"' "$COMMONS_HOME" "${SHELL:-sh}"
@@ -267,6 +274,9 @@ shift
 case "$command" in
   help | -h | --help | conform) ;;
   *) commons_load_ctx ;;
+esac
+case "$command" in
+  hook | run | shell | up) commons_resolve_mode ;;
 esac
 
 case "$command" in

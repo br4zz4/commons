@@ -9,6 +9,7 @@ endif
 
 export ENV
 export CONFIRM
+export DEV_MODE
 
 COMMONS_MODULES := $(shell python3 -I $(COMMONS_MK_DIR)/../lib/modules.py $(COMMONS_PROJECT_ROOT) list)
 

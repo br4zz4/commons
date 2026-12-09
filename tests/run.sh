@@ -9,7 +9,7 @@ TMP=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 ORIG_PATH="$PATH"
 
-unset ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE
+unset DEV_MODE ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE
 
 N=0
 PASSED=0
@@ -3545,6 +3545,355 @@ run_case "image cache: --cache-ref sem --push falha" t_img_cache_without_push_fa
 run_case "image cache: --cache-ref sem valor falha" t_img_cache_ref_without_value_fails
 run_case "image cache: sem --cache-ref nada muda" t_img_without_cache_ref_unchanged
 run_case "image cache: primeiro build com ref inexistente só pelo comando" t_img_cache_first_build_missing_ref_only_command
+
+md_setup() {
+  cr_setup
+  hs_setup
+  printf '#!/bin/sh\n{\n  printf "SCRIPT_RAN\\n"\n  printf "ENVIRONMENT=%%s\\n" "$ENVIRONMENT"\n  printf "DB_HOST=%%s\\n" "${DB_HOST-unset}"\n  printf "DB_PORT=%%s\\n" "${DB_PORT-unset}"\n} >"$HOOK_OUT"\nprintf "script-ran\\n" >>"$FAKE_LOG"\n' >"$IMG_CODE/run/console"
+  for step in lint audit test; do
+    printf '#!/bin/sh\n{\n  printf "RUN_%s\\n"\n  printf "ENVIRONMENT=%%s\\n" "$ENVIRONMENT"\n} >"$HOOK_OUT"\nprintf "script-ran\\n" >>"$FAKE_LOG"\n' "$step" >"$IMG_CODE/run/$step"
+  done
+  chmod +x "$IMG_CODE"/run/*
+}
+
+md_reset() {
+  : >"$FAKE_LOG"
+  rm -f "$HOOK_OUT"
+}
+
+md_is_container() {
+  log_has "docker compose run --rm core ./run/console"
+  log_lacks "docker compose up"
+  hook_not_ran
+}
+
+md_is_host() {
+  log_has "docker compose up -d --wait"
+  log_lacks "docker compose run"
+  hook_has "SCRIPT_RAN"
+}
+
+t_mode_default_container() {
+  # arrange
+  md_setup
+  # act
+  cm "$BIN" run core console
+  # assert
+  rc_ok
+  md_is_container
+}
+
+t_mode_from_dotenv() {
+  # arrange
+  md_setup
+  printf 'DEV_MODE=host\n' >"$P/.env"
+  # act
+  cm "$BIN" run core console
+  # assert
+  rc_ok
+  md_is_host
+  md_reset
+  # arrange
+  printf 'DEV_MODE=native\n' >"$P/.env"
+  # act
+  cm "$BIN" run core console
+  # assert
+  rc_ok
+  hook_has "SCRIPT_RAN"
+  log_lacks "docker"
+}
+
+t_mode_cli_overrides_dotenv() {
+  # arrange
+  md_setup
+  printf 'DEV_MODE=host\n' >"$P/.env"
+  # act
+  cm DEV_MODE=container "$BIN" run core console
+  # assert
+  rc_ok
+  md_is_container
+  md_reset
+  # arrange
+  printf 'DEV_MODE=container\n' >"$P/.env"
+  # act
+  cm DEV_MODE=host "$BIN" run core console
+  # assert
+  rc_ok
+  md_is_host
+}
+
+t_mode_invalid_fails_before_docker() {
+  # arrange
+  md_setup
+  # act
+  cm DEV_MODE=local "$BIN" run core console
+  # assert
+  rc_fail
+  err_has "commons: DEV_MODE local inválido (container|host|native)"
+  log_lacks "docker"
+  log_lacks "ward"
+  hook_not_ran
+  md_reset
+  # act
+  cm DEV_MODE=local "$BIN" hook core test
+  # assert
+  rc_fail
+  err_has "commons: DEV_MODE local inválido (container|host|native)"
+  log_lacks "docker"
+  log_lacks "ward"
+  hook_not_ran
+  md_reset
+  # act
+  cm DEV_MODE=local SHELL="$C/fakebin/recshell" "$BIN" shell core
+  # assert
+  rc_fail
+  err_has "commons: DEV_MODE local inválido (container|host|native)"
+  log_lacks "docker"
+  log_lacks "ward"
+  hook_not_ran
+  md_reset
+  # arrange
+  printf 'DEV_MODE=bogus\n' >"$P/.env"
+  # act
+  cm "$BIN" run core console
+  # assert
+  rc_fail
+  err_has "commons: DEV_MODE bogus inválido (container|host|native)"
+  log_lacks "docker"
+  log_lacks "ward"
+  hook_not_ran
+}
+
+t_mode_host_runs_deps_up_then_host() {
+  # arrange
+  md_setup
+  # act
+  cm DEV_MODE=host "$BIN" run core console
+  # assert
+  rc_ok
+  md_is_host
+  hook_has "ENVIRONMENT=dev"
+  up=$(cr_line "docker compose up -d --wait")
+  ran=$(cr_line "script-ran")
+  [ -n "$up" ] || diag "up não chamado"
+  [ -n "$ran" ] || diag "script não rodou"
+  [ "${up:-99}" -lt "${ran:-0}" ] || diag "up ($up) não veio antes do script ($ran)"
+  log_lacks "--profile"
+  log_has "mise exec"
+  log_has "ward exec demo:secrets.core.code.dev"
+}
+
+t_mode_host_remote_env_no_deps() {
+  # arrange
+  md_setup
+  # act
+  cm DEV_MODE=host ENV=remote "$BIN" run core console
+  # assert
+  rc_ok
+  hook_has "SCRIPT_RAN"
+  hook_has "ENVIRONMENT=remote"
+  log_lacks "docker compose up"
+  log_lacks "docker compose run"
+}
+
+t_mode_host_hook_runs_on_host() {
+  # arrange
+  md_setup
+  for step in lint audit test; do
+    md_reset
+    # act
+    cm DEV_MODE=host "$BIN" hook core "$step"
+    # assert
+    rc_ok
+    hook_has "RUN_$step"
+    hook_has "ENVIRONMENT=check"
+    log_has "docker compose up -d --wait"
+    log_lacks "docker compose run"
+    up=$(cr_line "docker compose up -d --wait")
+    ran=$(cr_line "script-ran")
+    [ "${up:-99}" -lt "${ran:-0}" ] || diag "$step: up ($up) não veio antes do script ($ran)"
+    log_has "ward exec demo:secrets.core.code.check"
+  done
+}
+
+t_mode_host_shell_on_host() {
+  # arrange
+  md_setup
+  rm "$IMG_CODE/run/shell" 2>/dev/null
+  # act
+  cm DEV_MODE=host DB_HOST=nohost.invalid SHELL="$C/fakebin/recshell" "$BIN" shell core
+  # assert
+  rc_ok
+  hook_ran
+  hook_has "PWD=$(phys "$IMG_CODE")"
+  log_lacks "docker compose run"
+  err_has "commons: aviso: o host nohost.invalid não resolve"
+}
+
+t_mode_native_never_calls_docker() {
+  # arrange
+  md_setup
+  # act
+  cm DEV_MODE=native "$BIN" run core console
+  # assert
+  rc_ok
+  hook_has "SCRIPT_RAN"
+  log_lacks "docker"
+  md_reset
+  # act
+  cm DEV_MODE=native "$BIN" hook core test
+  # assert
+  rc_ok
+  hook_has "RUN_test"
+  hook_has "ENVIRONMENT=check"
+  log_lacks "docker"
+  md_reset
+  # act
+  cm DEV_MODE=native SHELL="$C/fakebin/recshell" "$BIN" shell core
+  # assert
+  rc_ok
+  hook_ran
+  log_lacks "docker"
+}
+
+t_mode_native_dbcheck_warns() {
+  # arrange
+  md_setup
+  printf 'DATABASE_HOST=nohost.invalid\nDATABASE_PORT=5432\n' >"$P/.env"
+  # act
+  cm DEV_MODE=native "$BIN" run core console
+  # assert
+  rc_ok
+  err_has "commons: aviso:"
+  err_has "nohost.invalid"
+  hook_has "SCRIPT_RAN"
+  log_lacks "docker"
+  md_reset
+  # arrange
+  printf 'WEB_PORT=3000\n' >"$P/.env"
+  # act
+  cm DEV_MODE=native "$BIN" run core console
+  # assert
+  rc_ok
+  if grep -q "aviso" "$C/err"; then diag "avisou sem DATABASE_HOST/DATABASE_PORT no .env"; fi
+  hook_has "SCRIPT_RAN"
+}
+
+t_mode_host_aimode_runs() {
+  # arrange
+  md_setup
+  # act
+  cm FAKE_WARD_AIMODE=1 DEV_MODE=host "$BIN" run core console
+  # assert
+  rc_ok
+  md_is_host
+  log_has "ward exec demo:secrets.core.code.dev"
+  never_leaks
+  md_reset
+  # act
+  cm FAKE_WARD_AIMODE=1 DEV_MODE=host "$BIN" hook core test
+  # assert
+  rc_ok
+  hook_has "RUN_test"
+  log_has "ward exec demo:secrets.core.code.check"
+  log_lacks "docker compose run"
+  never_leaks
+}
+
+t_mode_make_passes_dev_mode() {
+  # arrange
+  md_setup
+  # act
+  cm make --no-print-directory core.console DEV_MODE=host
+  # assert
+  rc_ok
+  md_is_host
+  md_reset
+  # act
+  cm make --no-print-directory core.console DEV_MODE=container
+  # assert
+  rc_ok
+  md_is_container
+}
+
+dotenv_probe() {
+  md_reset
+  printf '%b' "$1" >"$P/.env"
+  cm "$BIN" run core console
+}
+
+t_dotenv_get_parsing() {
+  # arrange
+  md_setup
+  # act
+  dotenv_probe '# DEV_MODE=native\n\nDEV_MODE=host\n'
+  # assert
+  rc_ok
+  md_is_host
+  # act
+  dotenv_probe 'DEV_MODE="host"\n'
+  # assert
+  rc_ok
+  md_is_host
+  # act
+  dotenv_probe "DEV_MODE='host'\n"
+  # assert
+  rc_ok
+  md_is_host
+  # act
+  dotenv_probe 'DEV_MODE=  host  \n'
+  # assert
+  rc_ok
+  md_is_host
+  # act
+  dotenv_probe 'DEV_MODE=native\nDEV_MODE=host\n'
+  # assert
+  rc_ok
+  md_is_host
+  # act
+  dotenv_probe 'DEV_MODE=host\nDEV_MODE=container\n'
+  # assert
+  rc_ok
+  md_is_container
+  # act
+  dotenv_probe '# DEV_MODE=host\nOTHER_DEV_MODE=host\nWEB_PORT=3000\n'
+  # assert
+  rc_ok
+  md_is_container
+  # act
+  dotenv_probe ''
+  # assert
+  rc_ok
+  md_is_container
+  # arrange
+  md_reset
+  rm -f "$P/.env"
+  # act
+  cm "$BIN" run core console
+  # assert
+  rc_ok
+  md_is_container
+  # act
+  dotenv_probe 'DEV_MODE="bogus"\n'
+  # assert
+  rc_fail
+  err_has "commons: DEV_MODE bogus inválido (container|host|native)"
+  log_lacks "docker"
+}
+
+run_case "dev mode: default container sem DEV_MODE" t_mode_default_container
+run_case "dev mode: DEV_MODE do .env" t_mode_from_dotenv
+run_case "dev mode: ambiente vence o .env" t_mode_cli_overrides_dotenv
+run_case "dev mode: valor inválido falha antes do docker" t_mode_invalid_fails_before_docker
+run_case "dev mode: host sobe deps e roda no host" t_mode_host_runs_deps_up_then_host
+run_case "dev mode: host com ENV remoto não sobe deps" t_mode_host_remote_env_no_deps
+run_case "dev mode: host roda hooks no host" t_mode_host_hook_runs_on_host
+run_case "dev mode: host abre shell no host" t_mode_host_shell_on_host
+run_case "dev mode: native nunca chama docker" t_mode_native_never_calls_docker
+run_case "dev mode: native avisa se o banco não responde" t_mode_native_dbcheck_warns
+run_case "dev mode: host sob modo de agente roda" t_mode_host_aimode_runs
+run_case "dev mode: make repassa DEV_MODE" t_mode_make_passes_dev_mode
+run_case "dev mode: parser do .env" t_dotenv_get_parsing
 
 printf '1..%s\n' "$N"
 printf '# passed %s, failed %s\n' "$PASSED" "$FAILED"
