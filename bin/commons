@@ -211,6 +211,10 @@ compose_check() {
     commons_die "docker compose >= 2.20"
   fi
   COMPOSE_PROJECT_NAME="$COMMONS_PROJECT"
+  if [ -f "$COMMONS_ROOT/.commons-worktree" ]; then
+    wt_name=$(grep '^COMMONS_WORKTREE=' "$COMMONS_ROOT/.commons-worktree" | head -n 1 | cut -d= -f2-)
+    [ -z "$wt_name" ] || COMPOSE_PROJECT_NAME="$COMMONS_PROJECT-$wt_name"
+  fi
   export COMPOSE_PROJECT_NAME
 }
 
