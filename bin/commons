@@ -53,7 +53,7 @@ cmd_hook() {
     lint | audit | test)
       if [ -f "$dir/run/$step" ]; then
         if [ "$COMMONS_DEV_MODE" = container ] && compose_has_service "$module"; then
-          run_in_compose "$module" "$step" "$@"
+          run_in_compose "$module" "$step" "$(default_env_of_step "$step")" "$@"
         fi
         script="$dir/run/$step"
       fi
@@ -74,9 +74,12 @@ compose_has_service() {
 run_in_compose() {
   module="$1"
   name="$2"
-  shift 2
+  default_env="$3"
+  shift 3
   dir=$(commons_dir "$module" code)
   [ -f "$dir/run/$name" ] || commons_die "$dir/run/$name não existe"
+  commons_resolve_env "$default_env"
+  commons_guard
   compose_check
   "$COMMONS_HOME/bin/commons" build-image "$module" dev >/dev/null || commons_die "falhou ao construir a imagem de $module"
   cd "$COMMONS_ROOT"
@@ -84,7 +87,14 @@ run_in_compose() {
   case "$name" in
     start | server) ports="--service-ports" ;;
   esac
-  exec docker compose run --rm ${ports:+"$ports"} "$module" "./run/$name" "$@"
+  remote_flags=""
+  if [ "$COMMONS_CURRENT_ENV" != "$COMMONS_ENV_LOCAL" ] && [ "$COMMONS_CURRENT_ENV" != "$COMMONS_ENV_CHECK" ]; then
+    remote_flags="--no-deps -e ENVIRONMENT=$COMMONS_CURRENT_ENV"
+    scope=$(commons_scope "$module" code)
+    [ -z "$scope" ] || remote_flags="$remote_flags -e WARD_CONTEXT=${scope##*:}"
+  fi
+  # shellcheck disable=SC2086
+  exec docker compose run --rm ${ports:+"$ports"} $remote_flags "$module" "./run/$name" "$@"
 }
 
 cmd_run() {
@@ -93,8 +103,8 @@ cmd_run() {
   shift 2
   commons_validate_module "$module"
   commons_resolve_env "$COMMONS_ENV_LOCAL"
-  if [ "$COMMONS_DEV_MODE" = container ] && [ "$COMMONS_CURRENT_ENV" = "$COMMONS_ENV_LOCAL" ] && compose_has_service "$module"; then
-    run_in_compose "$module" "$name" "$@"
+  if [ "$COMMONS_DEV_MODE" = container ] && compose_has_service "$module"; then
+    run_in_compose "$module" "$name" "$COMMONS_ENV_LOCAL" "$@"
   fi
   commons_prepare "$module" code "$COMMONS_ENV_LOCAL"
   commons_host_prepare

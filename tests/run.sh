@@ -2934,7 +2934,7 @@ t_cr_service_without_env_goes_to_compose() {
   hook_not_ran
 }
 
-t_cr_service_with_non_local_env_runs_on_host() {
+t_cr_service_with_non_local_env_runs_in_compose() {
   # arrange
   cr_setup
   cr_env_hook
@@ -2942,8 +2942,44 @@ t_cr_service_with_non_local_env_runs_on_host() {
   cm ENV=remote "$BIN" run core console
   # assert
   rc_ok
-  log_lacks "docker compose run"
-  hook_has "ENVIRONMENT=remote"
+  log_has "docker compose run --rm --no-deps -e ENVIRONMENT=remote -e WARD_CONTEXT=secrets.core.code.remote core ./run/console"
+  hook_not_ran
+}
+
+t_cr_restricted_env_guard_before_docker() {
+  # arrange
+  cr_setup
+  # act
+  cm ENV=prod "$BIN" run core console
+  # assert
+  rc_fail
+  err_has "ambiente prod exige CONFIRM=demo"
+  log_lacks "docker"
+  hook_not_ran
+}
+
+t_cr_restricted_env_confirm_runs_in_compose() {
+  # arrange
+  cr_setup
+  # act
+  cm ENV=prod CONFIRM=demo "$BIN" run core console
+  # assert
+  rc_ok
+  log_has "docker compose run --rm --no-deps -e ENVIRONMENT=prod -e WARD_CONTEXT=secrets.core.code.prod core ./run/console"
+  hook_not_ran
+}
+
+t_cr_local_env_keeps_deps() {
+  # arrange
+  cr_setup
+  # act
+  cm ENV=dev "$BIN" run core console
+  # assert
+  rc_ok
+  log_has "docker compose run --rm core ./run/console"
+  log_lacks "--no-deps"
+  log_lacks "-e ENVIRONMENT"
+  log_lacks "WARD_CONTEXT"
 }
 
 t_cr_without_service_any_env_runs_on_host() {
@@ -2967,7 +3003,10 @@ t_cr_without_service_any_env_runs_on_host() {
 }
 
 run_case "run: serviço no compose sem ENV vai para o compose" t_cr_service_without_env_goes_to_compose
-run_case "run: serviço no compose com ENV não local roda no host" t_cr_service_with_non_local_env_runs_on_host
+run_case "run: serviço no compose com ENV não local roda no compose sem deps" t_cr_service_with_non_local_env_runs_in_compose
+run_case "run: ambiente restrito sem CONFIRM falha antes do docker" t_cr_restricted_env_guard_before_docker
+run_case "run: ambiente restrito com CONFIRM roda no compose sem deps" t_cr_restricted_env_confirm_runs_in_compose
+run_case "run: ENV local mantém deps e argv sem -e" t_cr_local_env_keeps_deps
 run_case "run: sem serviço no compose roda no host com qualquer ENV" t_cr_without_service_any_env_runs_on_host
 run_case "run: serviço do módulo no compose roda via compose run" t_cr_service_runs_in_compose
 run_case "run: serviço só em profile é detectado" t_cr_profile_only_service_detected
@@ -3009,6 +3048,42 @@ t_hs_compose_service_runs_step() {
     [ "${build:-99}" -lt "${run:-0}" ] || diag "$step: build não veio antes do run"
     hook_not_ran
   done
+}
+
+t_hs_check_env_keeps_deps() {
+  # arrange
+  hs_setup
+  # act
+  cm ENV=check "$BIN" hook core test --opt x
+  # assert
+  rc_ok
+  log_has "docker compose run --rm core ./run/test --opt x"
+  log_lacks "--no-deps"
+  log_lacks "-e ENVIRONMENT"
+  hook_not_ran
+}
+
+t_hs_staging_env_runs_in_compose_no_deps() {
+  # arrange
+  hs_setup
+  # act
+  cm ENV=remote "$BIN" hook core test --opt x
+  # assert
+  rc_ok
+  log_has "docker compose run --rm --no-deps -e ENVIRONMENT=remote -e WARD_CONTEXT=secrets.core.code.remote core ./run/test --opt x"
+  hook_not_ran
+}
+
+t_mode_host_remote_env_stays_on_host_without_docker() {
+  # arrange
+  hs_setup
+  cr_env_hook
+  # act
+  cm DEV_MODE=host ENV=remote "$BIN" run core console
+  # assert
+  rc_ok
+  log_lacks "docker"
+  hook_has "ENVIRONMENT=remote"
 }
 
 t_hs_host_without_service_runs_step() {
@@ -3076,6 +3151,9 @@ t_hs_build_ignores_run_build() {
 }
 
 run_case "hook: lint, audit e test rodam run/<passo> no compose" t_hs_compose_service_runs_step
+run_case "hook: ENV de check mantém deps e argv sem -e" t_hs_check_env_keeps_deps
+run_case "hook: ENV remoto vai ao compose com --no-deps" t_hs_staging_env_runs_in_compose_no_deps
+run_case "DEV_MODE=host com ENV remoto fica no host sem docker" t_mode_host_remote_env_stays_on_host_without_docker
 run_case "hook: sem serviço no compose roda run/test no host" t_hs_host_without_service_runs_step
 run_case "hook: sem compose.yml roda run/lint no host" t_hs_host_without_compose_file_runs_step
 run_case "hook: sem run/<passo> usa ci/checks mesmo com serviço" t_hs_without_run_script_uses_checks_with_service
