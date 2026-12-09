@@ -9,7 +9,7 @@ TMP=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 ORIG_PATH="$PATH"
 
-unset ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE
+unset ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE FAKE_WARD_CATALOG_FAIL
 
 N=0
 PASSED=0
@@ -519,6 +519,27 @@ t_keys_no_key_fails() {
   never_leaks
 }
 
+t_keys_catalog_fails_with_message() {
+  # arrange
+  # act
+  cm FAKE_WARD_CATALOG_FAIL=1 "$BIN" keys core
+  # assert
+  rc_fail
+  err_has "falhou ao listar as chaves de"
+  err_has "incorrect identity"
+  never_leaks
+}
+
+t_keys_dedupes_groups() {
+  # arrange
+  # act
+  cm "FAKE_WARD_PAIRS=smtp.USER=sekret1\nsmtp.PASS=sekret2\nA=sekret3" "$BIN" keys core
+  # assert
+  rc_ok
+  [ "$(sort "$C/out" | tr '\n' ' ')" = "A smtp " ] || diag "stdout inesperado: $(tr '\n' '|' <"$C/out")"
+  never_leaks
+}
+
 t_keys_clean_names() {
   # arrange
   # act
@@ -1019,7 +1040,7 @@ t_secrets_non_executable_hook_runs_with_sh() {
   hook_has "HOOK=secrets.sh"
 }
 
-t_aimode_hook_fails() {
+t_aimode_hook_runs() {
   # arrange
   # act
   cm FAKE_WARD_AIMODE=1 "$BIN" hook core test
@@ -1030,14 +1051,17 @@ t_aimode_hook_fails() {
   never_leaks
 }
 
-t_aimode_keys_fails() {
+t_aimode_keys_lists_names() {
   # arrange
   # act
   cm FAKE_WARD_AIMODE=1 "$BIN" keys core
   # assert
-  rc_fail
-  err_has "ele roda em modo de agente (rode fora do agente)"
+  rc_ok
+  out_has "A"
+  out_has "B"
+  [ "$(sort "$C/out" | tr '\n' ' ')" = "A B " ] || diag "stdout inesperado: $(tr '\n' '|' <"$C/out")"
   never_leaks
+  log_lacks "secrets --json"
 }
 
 t_aimode_secrets_fails() {
@@ -1051,14 +1075,14 @@ t_aimode_secrets_fails() {
   never_leaks
 }
 
-t_aimode_remote_fails() {
+t_aimode_remote_runs() {
   # arrange
   # act
   cm FAKE_WARD_AIMODE=1 "$BIN" remote core
   # assert
-  rc_fail
-  err_has "ele roda em modo de agente (rode fora do agente)"
-  hook_not_ran
+  rc_ok
+  hook_ran
+  never_leaks
 }
 
 t_nokey_is_not_empty_scope() {
@@ -1467,6 +1491,8 @@ run_case "keys via make core.keys" t_keys_via_make
 run_case "keys falha com escopo vazio" t_keys_empty_scope_fails
 run_case "keys falha sem a chave do vault" t_keys_no_key_fails
 run_case "keys: nomes limpos sem ANSI nem legenda" t_keys_clean_names
+run_case "keys falha com mensagem quando o catalog falha" t_keys_catalog_fails_with_message
+run_case "keys deduplica subgrupos" t_keys_dedupes_groups
 run_case "secrets: valor com = e espaços não quebra a detecção" t_secrets_value_with_equals_and_spaces
 run_case "secrets: valores com = e espaços passam" t_secrets_equals_value_ok
 run_case "keys respeita a guarda de ambiente restrito" t_keys_restricted_guard
@@ -1512,10 +1538,10 @@ run_case "remote: hook executável com shebang próprio roda direto" t_remote_ex
 run_case "secrets: hook executável com shebang próprio roda direto" t_secrets_executable_hook_uses_shebang
 run_case "remote: hook não executável roda via sh" t_remote_non_executable_hook_runs_with_sh
 run_case "secrets: hook não executável roda via sh" t_secrets_non_executable_hook_runs_with_sh
-run_case "modo de agente: hook roda sem expor valores" t_aimode_hook_fails
-run_case "modo de agente: keys falha" t_aimode_keys_fails
+run_case "modo de agente: hook roda sem expor valores" t_aimode_hook_runs
+run_case "modo de agente: keys lista só os nomes" t_aimode_keys_lists_names
 run_case "modo de agente: secrets falha sem rodar o hook" t_aimode_secrets_fails
-run_case "modo de agente: remote falha sem rodar o hook" t_aimode_remote_fails
+run_case "modo de agente: remote roda sem expor valores" t_aimode_remote_runs
 run_case "sem chave do vault não vira escopo vazio" t_nokey_is_not_empty_scope
 run_case "secrets: caso verde exporta COMMONS_SECRET_KEYS e roda o hook" t_secrets_green
 run_case "secrets: ENV=check sobrescreve o default remote" t_secrets_env_override

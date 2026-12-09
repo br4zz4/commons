@@ -21,7 +21,7 @@ Como dev Brazza, quero escolher no `.env` se o app roda no container ou direto n
 - Detectar conflito de porta: `make core.start` com o app já no ar via `make up` falha com o erro do próprio docker.
 - Instalar ou gerenciar Postgres/mail nativos no modo `native`.
 - `make <m>.secrets` sob agente: o push precisa ler valores para achar chaves vazias ou `CHANGE_ME` e continua operação humana.
-- `make <m>.remote` sob agente: continua falhando em modo agente como hoje.
+- Mudança de efeito colateral aceita: `make <m>.remote` passa a rodar sob agente (a checagem de colisão só lê nomes; `ward exec` usa os valores sem expô-los; produção segue exigindo `CONFIRM`).
 - Ler o `.env` inteiro no processo do commons: só as chaves citadas nesta spec (`DEV_MODE`, `DATABASE_HOST`, `DATABASE_PORT`).
 
 ## acceptance criteria
