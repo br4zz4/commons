@@ -3869,6 +3869,17 @@ t_dotenv_get_parsing() {
   rc_ok
   md_is_host
   # act
+  dotenv_probe 'DEV_MODE="host" # x\n'
+  # assert
+  rc_ok
+  md_is_host
+  # act
+  dotenv_probe "DEV_MODE='native' # x\n"
+  # assert
+  rc_ok
+  hook_has "SCRIPT_RAN"
+  log_lacks "docker"
+  # act
   dotenv_probe 'DEV_MODE=native\nDEV_MODE=host\n'
   # assert
   rc_ok
@@ -3904,6 +3915,34 @@ t_dotenv_get_parsing() {
   log_lacks "docker"
 }
 
+t_mode_invalid_fails_other_commands() {
+  # arrange
+  md_setup
+  for cmd in keys remote secrets db; do
+    md_reset
+    # act
+    cm DEV_MODE=local "$BIN" "$cmd" core
+    # assert
+    rc_fail
+    err_has "commons: DEV_MODE local inválido (container|host|native)"
+    hook_not_ran
+    log_lacks "docker"
+  done
+}
+
+t_mode_native_shell_dbcheck_warns() {
+  # arrange
+  md_setup
+  printf 'DATABASE_HOST=nohost.invalid\nDATABASE_PORT=5432\n' >"$P/.env"
+  # act
+  cm DEV_MODE=native SHELL="$C/fakebin/recshell" "$BIN" shell core
+  # assert
+  rc_ok
+  err_has "commons: aviso:"
+  hook_ran
+  log_lacks "docker"
+}
+
 run_case "dev mode: default container sem DEV_MODE" t_mode_default_container
 run_case "dev mode: DEV_MODE do .env" t_mode_from_dotenv
 run_case "dev mode: ambiente vence o .env" t_mode_cli_overrides_dotenv
@@ -3917,6 +3956,8 @@ run_case "dev mode: native avisa se o banco não responde" t_mode_native_dbcheck
 run_case "dev mode: host sob modo de agente roda" t_mode_host_aimode_runs
 run_case "dev mode: make repassa DEV_MODE" t_mode_make_passes_dev_mode
 run_case "dev mode: parser do .env" t_dotenv_get_parsing
+run_case "dev mode: inválido falha em keys, remote, secrets e db" t_mode_invalid_fails_other_commands
+run_case "dev mode: native shell avisa se o banco não responde" t_mode_native_shell_dbcheck_warns
 
 printf '1..%s\n' "$N"
 printf '# passed %s, failed %s\n' "$PASSED" "$FAILED"

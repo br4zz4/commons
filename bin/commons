@@ -116,7 +116,7 @@ cmd_shell() {
     docker compose run --rm "$module" "${COMMONS_SHELL:-zsh}" || true
     exit 0
   fi
-  [ "$COMMONS_DEV_MODE" != host ] || commons_host_prepare
+  commons_host_prepare
   CI_CACHE_DIR="$dir/.ci-cache"
   export CI_CACHE_DIR
   commons_run_in "$dir" sh -c 'sh "$0/lib/dbcheck.sh" warn; exec "$1"' "$COMMONS_HOME" "${SHELL:-sh}"
@@ -276,7 +276,7 @@ case "$command" in
   *) commons_load_ctx ;;
 esac
 case "$command" in
-  hook | run | shell | up) commons_resolve_mode ;;
+  hook | run | shell | up | keys | db | remote | secrets) commons_resolve_mode ;;
 esac
 
 case "$command" in
