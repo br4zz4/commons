@@ -4357,13 +4357,13 @@ t_worktree_setup_on_root() {
 t_worktree_setup_port_overflow() {
   # arrange
   wt_root_setup
-  printf 'DATABASE_PORT=60000\n' >"$R/.env"
+  printf 'DATABASE_PORT=65000\n' >"$R/.env"
   before=$(wt_snapshot "$WT")
   # act
   cmw "$BIN" worktree-setup 10
   # assert
   rc_fail
-  err_has "commons: porta DATABASE_PORT=61000 passa de 65535"
+  err_has "commons: porta DATABASE_PORT=66000 passa de 65535"
   [ "$before" = "$(wt_snapshot "$WT")" ] || diag "worktree foi alterada"
 }
 
