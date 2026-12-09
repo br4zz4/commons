@@ -56,7 +56,7 @@ commons.update:
 conform:
 	@$(COMMONS_BIN) conform
 worktree.setup:
-	@$(COMMONS_BIN) worktree-setup $(SLOT)
+	@$(COMMONS_BIN) worktree-setup "$(SLOT)"
 worktree.teardown:
 	@$(COMMONS_BIN) worktree-teardown
 up:

@@ -53,22 +53,14 @@ commons_worktree_rewrite_env() {
             line = head lead bump(num) tail
           }
         } else if (line ~ /^[ \t]*(export[ \t]+)?[A-Za-z_][A-Za-z0-9_]*_URL[ \t]*=/) {
-          for (b in base) {
-            pat = ":" b
-            out = ""
-            work = line
-            while ((p = index(work, pat)) > 0) {
-              after = substr(work, p + length(pat), 1)
-              if (after ~ /[0-9]/) {
-                out = out substr(work, 1, p + length(pat) - 1)
-                work = substr(work, p + length(pat))
-              } else {
-                out = out substr(work, 1, p) bump(b)
-                work = substr(work, p + length(pat))
-              }
-            }
-            line = out work
+          out = ""
+          work = line
+          while (match(work, /:[0-9]+/)) {
+            num = substr(work, RSTART + 1, RLENGTH - 1)
+            out = out substr(work, 1, RSTART) ((num in base) ? bump(num) : num)
+            work = substr(work, RSTART + RLENGTH)
           }
+          line = out work
         }
         print line
       }
@@ -103,7 +95,7 @@ commons_worktree_check_ports() {
 commons_worktree_exclude() {
   exclude="$wt_common/info/exclude"
   mkdir -p "$wt_common/info"
-  if [ -f "$exclude" ] && grep -qx '.commons-worktree' "$exclude"; then
+  if [ -f "$exclude" ] && grep -qxF '.commons-worktree' "$exclude"; then
     return 0
   fi
   printf '.commons-worktree\n' >>"$exclude"
@@ -141,6 +133,14 @@ commons_worktree_setup() {
   esac
   { [ "$slot" -ge 1 ] && [ "$slot" -le 10 ]; } || commons_die "SLOT fora de 1..10"
   commons_worktree_dirs || commons_die "worktree-setup só roda dentro de uma worktree"
+  name=$(basename "$COMMONS_ROOT")
+  case "$name" in
+    [a-z0-9]*) ;;
+    *) commons_die "nome da worktree inválido: $name" ;;
+  esac
+  case "$name" in
+    *[!a-z0-9_-]*) commons_die "nome da worktree inválido: $name" ;;
+  esac
 
   src_env="$wt_main/.env"
   if [ -f "$src_env" ]; then
@@ -154,9 +154,9 @@ commons_worktree_setup() {
     rm -rf "$COMMONS_ROOT/.ward"
     cp -R "$wt_main/.ward" "$COMMONS_ROOT/.ward"
   fi
-  (cd "$COMMONS_ROOT" && git submodule update --init --recursive) >/dev/null 2>&1 || true
+  (cd "$COMMONS_ROOT" && git submodule update --init --recursive) >/dev/null 2>&1 \
+    || printf 'commons: aviso: submódulos não inicializados em %s\n' "$COMMONS_ROOT" >&2
 
-  name=$(basename "$COMMONS_ROOT")
   printf 'COMMONS_WORKTREE=%s\nCOMMONS_WORKTREE_SLOT=%s\n' "$name" "$slot" >"$(commons_worktree_state_file)"
   commons_worktree_exclude
 
@@ -170,8 +170,17 @@ commons_worktree_setup() {
 
 commons_worktree_teardown() {
   commons_worktree_dirs || commons_die "worktree-teardown só roda dentro de uma worktree"
-  [ -f "$(commons_worktree_state_file)" ] || commons_die "worktree-teardown sem .commons-worktree"
+  state=$(commons_worktree_state_file)
+  [ -f "$state" ] || commons_die "worktree-teardown sem .commons-worktree"
+  wt_name=$(grep '^COMMONS_WORKTREE=' "$state" | head -n 1 | cut -d= -f2-)
+  [ -n "$wt_name" ] || commons_die "worktree-teardown: .commons-worktree sem COMMONS_WORKTREE"
+  if [ ! -f "$COMMONS_ROOT/compose.yml" ] || ! docker info >/dev/null 2>&1; then
+    printf 'commons: aviso: sem compose.yml ou docker, nada a derrubar\n' >&2
+    rm -f "$state"
+    return 0
+  fi
   compose_check
+  [ "$COMPOSE_PROJECT_NAME" != "$COMMONS_PROJECT" ] || commons_die "worktree-teardown recusa o projeto da raiz"
   (cd "$COMMONS_ROOT" && docker compose --profile '*' down --volumes --remove-orphans) || exit 1
-  rm -f "$(commons_worktree_state_file)"
+  rm -f "$state"
 }
