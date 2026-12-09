@@ -154,7 +154,7 @@ commons_worktree_setup() {
     rm -rf "$COMMONS_ROOT/.ward"
     cp -R "$wt_main/.ward" "$COMMONS_ROOT/.ward"
   fi
-  git -C "$COMMONS_ROOT" submodule update --init --recursive >/dev/null 2>&1 || true
+  (cd "$COMMONS_ROOT" && git submodule update --init --recursive) >/dev/null 2>&1 || true
 
   name=$(basename "$COMMONS_ROOT")
   printf 'COMMONS_WORKTREE=%s\nCOMMONS_WORKTREE_SLOT=%s\n' "$name" "$slot" >"$(commons_worktree_state_file)"
