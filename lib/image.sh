@@ -28,6 +28,7 @@ commons_image_render() {
   while IFS= read -r line; do
     case "$line" in
       "@@BASE_ENV@@") commons_image_env_lines "$stack_dir/base.env" ;;
+      "@@AGENT_ENV@@") commons_image_env_lines "$stack_dir/agent.env" ;;
       "@@RELEASE_ENV@@")
         commons_image_env_lines "$stack_dir/release.env"
         commons_image_env_lines "$code_dir/.module/release.env"
@@ -49,7 +50,7 @@ commons_image_merge_scripts() {
   code_dir="$2"
   dest="$3"
   mkdir -p "$dest"
-  for script in "$stack_dir"/*.[0-9]*.sh; do
+  for script in "$COMMONS_HOME"/docker/common/*.[0-9]*.sh "$stack_dir"/*.[0-9]*.sh; do
     [ -f "$script" ] && cp "$script" "$dest/"
   done
   if [ -d "$code_dir/.module/scripts" ]; then
@@ -128,6 +129,8 @@ commons_image_build() {
     # shellcheck disable=SC1090
     . "$build_env"
 
+    deps_env="$target"
+    [ "$target" != agent ] || deps_env=dev
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     commons_image_merge_scripts "$stack_dir" "$code_dir" "$tmp/scripts"
@@ -152,7 +155,8 @@ commons_image_build() {
       --build-context "precompile=$tmp/precompile" \
       --build-arg "BASE_IMAGE=$BASE_IMAGE" \
       --build-arg "STACK_VERSION=$STACK_VERSION" \
-      --build-arg "DEPS_ENV=$target" \
+      --build-arg "DEPS_ENV=$deps_env" \
+      --build-arg "DEPS_PATHS=$DEPS_PATHS" \
       --build-arg "PROJECT=$COMMONS_PROJECT" \
       --build-arg "RELEASE_USER=$RELEASE_USER" \
       --build-arg "EXPOSE=$EXPOSE" \
