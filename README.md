@@ -43,7 +43,7 @@ Comment out `COMMONS_VAULT` for a project without ward. See `docs/contract.md` f
 | `<m>.<name>` | `<code>/run/<name>` |
 | `<m>.shell` `<m>.db` `<m>.keys` | shell, `psql "$DATABASE_URL"`, key names of the scope |
 | `<m>.remote` `<m>.secrets` | `<infra>/ops/remote.sh`, secret push through `<infra>/ops/secrets.sh` |
-| `build-image <m> <dev\|release>` | module image (see Images; run `commons build-image` directly) |
+| `build-image <m> <dev\|agent\|release>` | module image (see Images; run `commons build-image` directly) |
 | `up` `down` `logs` | compose services (`up` follows `DEV_MODE`, see Dev mode) |
 | `conform` `git.origin.setup` `commons.update` `help` | project checks and maintenance |
 
@@ -51,22 +51,24 @@ Every command takes `ENV=`, `ARGS=`, `DEV_MODE=` and, for restricted environment
 
 ## Images
 
-`commons build-image <module> <dev|release> [--tag T]... [--platform P] [--push] [--cache-ref R]` builds the module image from one generic Dockerfile (`docker/Dockerfile.tmpl`). Without `--tag` the image is `<project>-<module>:<target>`; with `--tag` only the given tags are applied.
+`commons build-image <module> <dev|agent|release> [--tag T]... [--platform P] [--push] [--cache-ref R]` builds the module image from one generic Dockerfile (`docker/Dockerfile.tmpl`). Without `--tag` the image is `<project>-<module>:<target>`; with `--tag` only the given tags are applied.
 
 `--cache-ref R` (CI) reads and writes the layer cache in the registry (`type=registry,ref=R,mode=max`) and pushes the image straight from the builder, so it requires `--push`. It runs on a `docker-container` buildx builder named `commons`, created on demand. Runners are ephemeral, so this is what lets `base`, `tools` and `deps` come back as `CACHED` when the manifests did not change. Without the flag the command is the plain `docker build`.
 
-Stages: `base` (runtime) → `tools` (compilers) → `deps` (manifests + dependencies) → `dev` (dev tools, `CMD_DEV`) · `source` (code) → `release` (dependencies + code, `release.env`, user, `CMD_RELEASE`). Each stage copies only its own scripts, so editing a `dev` script never invalidates `deps`.
+Stages: `base` (runtime) → `tools` (compilers) → `deps` (manifests + dependencies) → `dev` (dev tools, `CMD_DEV`) → `agent` (coding agent runtime) · `source` (code) → `release` (dependencies + code, `release.env`, user, `CMD_RELEASE`). Each stage copies only its own scripts, so editing a `dev` script never invalidates `deps`.
 
 Layout in commons:
 
 ```
 docker/
   Dockerfile.tmpl
+  common/                      stage scripts of every stack (agent)
   stacks/<stack>/              ruby, go, elixir
     defaults.env               BASE_IMAGE, CMD_DEV, CMD_RELEASE, EXPOSE, RELEASE_USER, DEPS_PATHS
     manifests                  dependency files, one per line (Gemfile, Gemfile.lock)
     base.env                   KEY=VALUE, becomes ENV after the base stage
     release.env                KEY=VALUE, becomes ENV in the release stage
+    agent.env                  KEY=VALUE, becomes ENV in the agent stage
     <stage>.<NN>.<name>.sh     stage scripts, steps of 10
 ```
 
@@ -78,9 +80,9 @@ release.env                    optional, extra ENV for release
 scripts/<stage>.<NN>.<name>.sh module scripts, `50` by convention
 ```
 
-Scripts are named `<stage>.<NN>.<name>.sh` with stage in `base|tools|deps|dev|release`. Stack and module scripts are merged by file name (the module wins on equal names) and run in name order with `set -e`; a failure aborts the build and prints the script name. A stage without scripts is fine.
+Scripts are named `<stage>.<NN>.<name>.sh` with stage in `base|tools|deps|dev|agent|release`. Common, stack and module scripts are merged by file name (the module wins on equal names) and run in name order with `set -e`; a failure aborts the build and prints the script name. A stage without scripts is fine.
 
-`DEPS_ENV` (`dev` or `release`, the build target) reaches the `deps` scripts; `STACK_VERSION`, `PROJECT` and `RELEASE_USER` reach every stage.
+`DEPS_ENV` (`release` for the release target, `dev` for `dev` and `agent`) reaches the `deps` scripts; `STACK_VERSION`, `PROJECT` and `RELEASE_USER` reach every stage.
 
 ```sh
 # <code>/.module/build.env
@@ -88,9 +90,18 @@ STACK=ruby
 STACK_VERSION=3.4.7
 
 commons build-image core dev
+commons build-image core agent
 commons build-image core release --platform linux/amd64 --tag registry/app:1.0 --push
 commons build-image core release --platform linux/amd64 --tag registry/app:1.0 --push --cache-ref registry/app:buildcache
 ```
+
+### Agent stage
+
+`agent` is the image a coding agent works in: the `dev` image, with the same dependencies, plus Node 24 (`node`, `npm`), `gh`, `git` and Chromium from Debian packages (the stack base images must be Debian). It runs as the non-root user `1000:1000` with `HOME=/home/agent` and `WARD_OPTIONAL=1`, and holds no secret. Chromium runs without its sandbox, which a container with no extra privileges cannot create.
+
+It follows the main container contract of the [kandev Kubernetes executor](https://github.com/kdlbs/kandev/blob/main/docs/public/k8s.md): `/opt/kandev`, `/run/kandev/home`, `/workspace` and `/var/lib/kandev` are writable. Kandev mounts volumes over them and replaces `HOME`, so set `runAsUser: 1000`, `runAsGroup: 1000` and `fsGroup: 1000` in the pod template. `npm install -g` writes to `/opt/kandev/npm-global`, and the `DEPS_PATHS` of the stack belong to the agent user.
+
+Module customisation goes in `<code>/.module/scripts/agent.<NN>.<name>.sh`, which runs as root; `agent.90.permissions.sh` runs last and hands the writable paths to the agent user.
 
 ## Compose
 

@@ -78,6 +78,19 @@ Fails, citing the file, when: `commons.ctx` is missing a key or names an unknown
 (`lint audit test build validate plan shell db keys remote secrets`); `ops/` holds anything but
 `remote.sh` and `secrets.sh`; `compose.yml` includes a fragment that does not exist.
 
+## Agent image
+
+`commons build-image <module> agent` builds `FROM dev`, with the dependencies resolved as in `dev`.
+
+| item | guarantee |
+|---|---|
+| tools | `node` 24, `npm`, `gh`, `git`, `chromium` |
+| user | `1000:1000`, `HOME=/home/agent` |
+| writable | `HOME`, `/opt/kandev`, `/run/kandev/home`, `/workspace`, `/var/lib/kandev`, the stack `DEPS_PATHS` |
+| environment | `WARD_OPTIONAL=1`, `NPM_CONFIG_PREFIX=/opt/kandev/npm-global` |
+| secrets | none in the image |
+| module scripts | `<code>/.module/scripts/agent.<NN>.<name>.sh`, run as root before `agent.90.permissions.sh` |
+
 ## git.origin.setup
 
 Idempotent. Writes the secrets of `COMMONS_GITHUB_SECRETS`, allows only merge commits (squash and rebase off)

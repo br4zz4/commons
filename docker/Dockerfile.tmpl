@@ -23,6 +23,15 @@ COPY --from=scripts dev.*.sh /hooks/dev/
 RUN for f in /hooks/dev/*.sh; do echo "[commons] $f"; sh -e "$f" || { echo "[commons] falhou: $f" >&2; exit 1; }; done
 CMD @@CMD_DEV@@
 
+FROM dev AS agent
+ARG DEPS_PATHS
+COPY --from=scripts agent.*.sh /hooks/agent/
+RUN for f in /hooks/agent/*.sh; do echo "[commons] $f"; sh -e "$f" || { echo "[commons] falhou: $f" >&2; exit 1; }; done
+ENV WARD_OPTIONAL=1 HOME=/home/agent NPM_CONFIG_PREFIX=/opt/kandev/npm-global
+ENV PATH="${PATH}:/opt/kandev/npm-global/bin"
+@@AGENT_ENV@@
+USER 1000:1000
+
 FROM deps AS source
 COPY . .
 

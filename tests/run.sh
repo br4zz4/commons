@@ -2845,6 +2845,168 @@ t_img_real_release_non_root() {
   img_real_cleanup
 }
 
+img_agent_stage() {
+  awk '/^FROM /{on = ($0 ~ / AS agent$/)} on' "$IMG_CTX/Dockerfile"
+}
+
+img_agent_stage_has() {
+  img_agent_stage | grep -qE -- "$1" || diag "etapa agent sem '$1': $(img_agent_stage | tr '\n' '|')"
+}
+
+t_img_agent_target() {
+  # arrange
+  img_fake_docker
+  img_module
+  # act
+  cm "$BIN" build-image core agent
+  # assert
+  rc_ok
+  log_has "--target agent"
+  log_has "-t demo-core:agent"
+  log_has "--build-arg DEPS_ENV=dev"
+  log_lacks "DEPS_ENV=agent"
+}
+
+t_img_agent_from_dev_runs_hooks() {
+  # arrange
+  img_fake_docker
+  img_module
+  # act
+  cm "$BIN" build-image core agent
+  # assert
+  rc_ok
+  img_agent_stage_has '^FROM dev AS agent$'
+  img_agent_stage_has '^COPY --from=scripts agent\.\*\.sh /hooks/agent/$'
+  img_agent_stage_has '^RUN .*/hooks/agent/\*\.sh'
+  [ -f "$IMG_CTX/scripts/agent.00.noop.sh" ] || diag "sem agent.00.noop.sh: $(img_ctx_scripts)"
+}
+
+t_img_agent_scripts_commons_and_module() {
+  # arrange
+  img_fake_docker
+  img_module
+  mkdir -p "$IMG_CODE/.module/scripts"
+  printf '#!/bin/sh\n# module-agent\n' >"$IMG_CODE/.module/scripts/agent.50.extra.sh"
+  # act
+  cm "$BIN" build-image core agent
+  # assert
+  rc_ok
+  order=$(cd "$IMG_CTX/scripts" && ls agent.*.sh | tr '\n' ' ')
+  case "$order" in
+    "agent.00.noop.sh agent.10."*" agent.50.extra.sh agent.90.permissions.sh ") ;;
+    *) diag "ordem inesperada: $order" ;;
+  esac
+  grep -q 'module-agent' "$IMG_CTX/scripts/agent.50.extra.sh" 2>/dev/null || diag "agent.50 do módulo não entrou"
+}
+
+t_img_agent_script_name_outside_pattern() {
+  # arrange
+  img_fake_docker
+  img_module
+  mkdir -p "$IMG_CODE/.module/scripts"
+  printf '#!/bin/sh\n' >"$IMG_CODE/.module/scripts/agent.extra.sh"
+  # act
+  cm "$BIN" build-image core agent
+  # assert
+  rc_fail
+  err_has "script agent.extra.sh fora do padrão <etapa>.<NN>.<nome>.sh"
+  log_lacks "docker build"
+}
+
+t_img_agent_env_and_user() {
+  # arrange
+  img_fake_docker
+  img_module
+  # act
+  cm "$BIN" build-image core agent
+  # assert
+  rc_ok
+  img_agent_stage_has '^ENV (.* )?WARD_OPTIONAL="?1"?( |$)'
+  user=$(img_agent_stage | awk '/^USER /{u=$2} END{print u}')
+  case "$user" in
+    "" | root | root:* | 0 | 0:*) diag "etapa agent roda como root (USER='$user')" ;;
+  esac
+}
+
+img_agent_real_build() {
+  img_real_setup
+  mkdir -p "$IMG_CODE/.module/scripts"
+  printf '#!/bin/sh\nprintf "module-agent\\n" >/tmp/agent50.out\n' >"$IMG_CODE/.module/scripts/agent.50.probe.sh"
+  img_real_build agent
+  rc_ok
+}
+
+img_agent_real_cleanup() {
+  PATH="$ORIG_PATH" docker rmi -f "$IMG_REAL_TAG:agent" >/dev/null 2>&1
+}
+
+img_agent_sh() {
+  PATH="$ORIG_PATH" docker run --rm --entrypoint sh "$IMG_REAL_TAG:agent" -c "$1" >"$C/out" 2>"$C/err"
+  RC=$?
+}
+
+t_img_real_agent_tools() {
+  # arrange
+  if ! have_daemon; then printf 'ok - skip: sem docker daemon\n'; return; fi
+  img_agent_real_build
+  for tool in "npm --version" "gh --version" "git --version"; do
+    # act
+    img_agent_sh "$tool"
+    # assert
+    rc_ok
+  done
+  # act
+  img_agent_sh 'node --version'
+  # assert
+  rc_ok
+  grep -q '^v24\.' "$C/out" || diag "node não é 24: $(cat "$C/out")"
+  img_agent_real_cleanup
+}
+
+t_img_real_agent_chromium() {
+  # arrange
+  if ! have_daemon; then printf 'ok - skip: sem docker daemon\n'; return; fi
+  img_agent_real_build
+  # act
+  img_agent_sh 'chromium --headless --no-sandbox --disable-gpu --dump-dom about:blank'
+  # assert
+  rc_ok
+  grep -qF '<html>' "$C/out" || diag "chromium sem DOM: $(tr '\n' '|' <"$C/out")"
+  img_agent_real_cleanup
+}
+
+t_img_real_agent_writable_non_root() {
+  # arrange
+  if ! have_daemon; then printf 'ok - skip: sem docker daemon\n'; return; fi
+  img_agent_real_build
+  # act
+  img_agent_sh 'id -u'
+  # assert
+  rc_ok
+  uid=$(cat "$C/out")
+  [ -n "$uid" ] && [ "$uid" != 0 ] || diag "agent roda como root (uid='$uid')"
+  for dir in '$HOME' /opt/kandev /run/kandev/home /workspace /var/lib/kandev; do
+    # act
+    img_agent_sh "test -d \"$dir\" && touch \"$dir/.probe\""
+    # assert
+    [ "$RC" -eq 0 ] || diag "$dir sem escrita: $(tr '\n' '|' <"$C/err")"
+  done
+  img_agent_real_cleanup
+}
+
+t_img_real_agent_env_and_module_script() {
+  # arrange
+  if ! have_daemon; then printf 'ok - skip: sem docker daemon\n'; return; fi
+  img_agent_real_build
+  # act
+  img_agent_sh 'printf "%s\n" "${WARD_OPTIONAL-unset}"; cat /tmp/agent50.out'
+  # assert
+  rc_ok
+  out_has "1"
+  out_has "module-agent"
+  img_agent_real_cleanup
+}
+
 run_case "image: scripts mesclados em ordem de nome" t_img_scripts_ordered_by_name
 run_case "image: script do módulo vence nome igual" t_img_module_overrides_same_name
 run_case "image: noop nas 5 etapas" t_img_noop_for_all_stages
@@ -2860,6 +3022,15 @@ run_case "image real: build dev e release" t_img_real_build_dev_and_release
 run_case "image real: camada de deps cacheada" t_img_real_deps_layer_cached
 run_case "image real: script que falha aborta" t_img_real_failing_script_aborts
 run_case "image real: release não-root" t_img_real_release_non_root
+run_case "image: alvo agent usa DEPS_ENV de dev" t_img_agent_target
+run_case "image: etapa agent parte da dev e roda hooks agent" t_img_agent_from_dev_runs_hooks
+run_case "image: scripts agent do commons e do módulo" t_img_agent_scripts_commons_and_module
+run_case "image: script agent fora do padrão falha" t_img_agent_script_name_outside_pattern
+run_case "image: etapa agent não-root com WARD_OPTIONAL" t_img_agent_env_and_user
+run_case "image real: agent com node 24, npm, gh e git" t_img_real_agent_tools
+run_case "image real: agent com chromium headless" t_img_real_agent_chromium
+run_case "image real: agent não-root com diretórios graváveis" t_img_real_agent_writable_non_root
+run_case "image real: agent com WARD_OPTIONAL e script do módulo" t_img_real_agent_env_and_module_script
 
 cr_setup() {
   cat >"$C/fakebin/docker" <<'SH'
