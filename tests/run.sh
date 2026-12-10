@@ -9,7 +9,7 @@ TMP=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 ORIG_PATH="$PATH"
 
-unset DEV_MODE ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE FAKE_WARD_CATALOG_FAIL
+unset CI CI_CACHE_DIR DEV_MODE ENV ENVIRONMENT CONFIRM GITHUB_ACTIONS TAG FAKE_WARD_EMPTY FAKE_WARD_NOKEY FAKE_WARD_NOSCOPE FAKE_WARD_AIMODE FAKE_WARD_CATALOG_FAIL
 
 N=0
 PASSED=0
@@ -593,8 +593,45 @@ t_run_args() {
   hook_has "MODULE=core"
   hook_has "ENVIRONMENT=dev"
   hook_has "PWD=$(phys "$code")"
-  hook_has "CI_CACHE_DIR=$code/.ci-cache"
+  hook_has "CI_CACHE_DIR=unset"
   log_has "demo:secrets.core.code.dev"
+}
+
+t_run_ci_cache_with_ci() {
+  # arrange
+  code="$P/modules/core/code"
+  # act
+  cm CI=1 "$BIN" run core console
+  # assert
+  rc_ok
+  hook_has "CI_CACHE_DIR=$code/.ci-cache"
+}
+
+t_run_ci_cache_preserved() {
+  # arrange
+  # act
+  cm CI=1 CI_CACHE_DIR=/x "$BIN" run core console
+  # assert
+  rc_ok
+  hook_has "CI_CACHE_DIR=/x"
+}
+
+t_run_ci_cache_preserved_without_ci() {
+  # arrange
+  # act
+  cm CI_CACHE_DIR=/x "$BIN" run core console
+  # assert
+  rc_ok
+  hook_has "CI_CACHE_DIR=/x"
+}
+
+t_hook_ci_cache_preserved() {
+  # arrange
+  # act
+  cm CI_CACHE_DIR=/x "$BIN" hook core test
+  # assert
+  rc_ok
+  hook_has "CI_CACHE_DIR=/x"
 }
 
 t_run_env_remote() {
@@ -1497,6 +1534,10 @@ run_case "secrets: valor com = e espaços não quebra a detecção" t_secrets_va
 run_case "secrets: valores com = e espaços passam" t_secrets_equals_value_ok
 run_case "keys respeita a guarda de ambiente restrito" t_keys_restricted_guard
 run_case "run core console passa args e variáveis de paridade" t_run_args
+run_case "run com CI recebe CI_CACHE_DIR do módulo" t_run_ci_cache_with_ci
+run_case "run com CI preserva CI_CACHE_DIR existente" t_run_ci_cache_preserved
+run_case "run sem CI preserva CI_CACHE_DIR existente" t_run_ci_cache_preserved_without_ci
+run_case "hook de ci/checks preserva CI_CACHE_DIR existente" t_hook_ci_cache_preserved
 run_case "run usa ENV=remote quando pedido" t_run_env_remote
 run_case "run respeita a guarda de ambiente restrito" t_run_restricted_guard
 run_case "run de script inexistente falha" t_run_missing_script

@@ -49,7 +49,7 @@ A missing required key fails with `commons: commons.ctx sem <KEY>`; an environme
 5. Guard: a restricted environment asks for `COMMONS_PROJECT` on a TTY, requires `CONFIRM=<project>` without one, and skips the question when `GITHUB_ACTIONS=true`.
 6. Toolchain: every script runs under `mise exec -C <dir>`; a directory without `mise.toml` fails.
 7. Container: `ENVIRONMENT` and `WARD_CONTEXT` of a remote environment are passed with `-e` and the dependencies are not started (`--no-deps`).
-8. Parity with the pipeline: cwd is the side directory, with `MODULE`, `ENVIRONMENT`, `TAG` and `CI_CACHE_DIR=<dir>/.ci-cache`.
+8. Parity with the pipeline: cwd is the side directory, with `MODULE`, `ENVIRONMENT`, `TAG` and `CI_CACHE_DIR=<dir>/.ci-cache`. `run/*` scripts only get `CI_CACHE_DIR` when `CI` is set; otherwise the environment's own gem path is used. A `CI_CACHE_DIR` already in the environment is never overridden.
 
 ## Dev mode
 
