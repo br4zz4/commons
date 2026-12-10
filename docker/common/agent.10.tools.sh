@@ -1,10 +1,31 @@
 #!/bin/sh
 set -eu
+NODESOURCE_FINGERPRINTS="6F71F525282841EEDAF851B42F59B5F99B1BE0B4"
+GITHUBCLI_FINGERPRINTS="2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325"
+
+verify_key() {
+  file="$1"
+  allowed=" $2 "
+  home=$(mktemp -d)
+  found=$(GNUPGHOME="$home" gpg --batch --show-keys --with-colons "$file" \
+    | awk -F: '$1 == "pub" { primary = 1 } $1 == "sub" { primary = 0 } $1 == "fpr" && primary { print $10; primary = 0 }')
+  rm -rf "$home"
+  [ -n "$found" ] || { echo "[commons] nenhuma chave em $file" >&2; exit 1; }
+  for fingerprint in $found; do
+    case "$allowed" in
+      *" $fingerprint "*) ;;
+      *) echo "[commons] impressão digital inesperada em $file: $fingerprint" >&2; exit 1 ;;
+    esac
+  done
+}
+
 apt-get update -qq
-apt-get install --no-install-recommends -y ca-certificates curl git
+apt-get install --no-install-recommends -y ca-certificates curl git gnupg
 install -d -m 0755 /etc/apt/keyrings
 curl -fsSL -o /etc/apt/keyrings/nodesource.asc https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
 curl -fsSL -o /etc/apt/keyrings/githubcli.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg
+verify_key /etc/apt/keyrings/nodesource.asc "$NODESOURCE_FINGERPRINTS"
+verify_key /etc/apt/keyrings/githubcli.gpg "$GITHUBCLI_FINGERPRINTS"
 chmod 0644 /etc/apt/keyrings/nodesource.asc /etc/apt/keyrings/githubcli.gpg
 echo "deb [signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_24.x nodistro main" \
   >/etc/apt/sources.list.d/nodesource.list
