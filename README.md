@@ -63,7 +63,7 @@ Layout in commons:
 docker/
   Dockerfile.tmpl
   common/                      stage scripts of every stack (agent)
-  stacks/<stack>/              ruby, go, elixir
+  stacks/<stack>/              ruby, go, elixir, node
     defaults.env               BASE_IMAGE, CMD_DEV, CMD_RELEASE, EXPOSE, RELEASE_USER, DEPS_PATHS
     manifests                  dependency files, one per line (Gemfile, Gemfile.lock)
     base.env                   KEY=VALUE, becomes ENV after the base stage
@@ -95,11 +95,21 @@ commons build-image core release --platform linux/amd64 --tag registry/app:1.0 -
 commons build-image core release --platform linux/amd64 --tag registry/app:1.0 --push --cache-ref registry/app:buildcache
 ```
 
+### Node stack
+
+`BASE_IMAGE=node:<STACK_VERSION>-slim`, `npm run dev` / `npm start` on port 3000. `package.json` and `package-lock.json` are required by `npm ci`, which installs every dependency (dev ones included) with the npm cache kept between builds. `release` sets `NODE_ENV=production`, runs `npm run build` when it exists, prunes the dev dependencies and runs as `app`; `/source` is read-only for that user (grant writable directories in `<code>/.module/scripts/release.50.<name>.sh`).
+
+- add `node_modules` to `<code>/.dockerignore`, otherwise a local install is copied over the image's in `release`;
+- a compose service that mounts the code on `/source` hides the installed `node_modules`; keep them with an extra volume `- /source/node_modules`;
+- only the root manifests are copied before `npm ci`, so npm workspaces and install scripts that read the source are not supported.
+
 ### Agent stage
 
-`agent` is the image a coding agent works in: the `dev` image, with the same dependencies, plus Node 24 (`node`, `npm`), `gh`, `git` and Chromium from Debian packages (the stack base images must be Debian). It runs as the non-root user `1000:1000` with `HOME=/home/agent` and `WARD_OPTIONAL=1`, and holds no secret. Chromium runs without its sandbox, which a container with no extra privileges cannot create.
+`agent` is the image a coding agent works in: the `dev` image, with the same dependencies, plus Node 24 (`node`, `npm`; not reinstalled when the base image already has it), `gh`, `git` and Chromium from Debian packages (the stack base images must be Debian). It runs as the non-root user `1000:1000` with `HOME=/home/agent` and `WARD_OPTIONAL=1`, and holds no secret. Chromium runs without its sandbox, which a container with no extra privileges cannot create.
 
 It follows the main container contract of the [kandev Kubernetes executor](https://github.com/kdlbs/kandev/blob/main/docs/public/k8s.md): `/opt/kandev`, `/run/kandev/home`, `/workspace` and `/var/lib/kandev` are writable. Kandev mounts volumes over them and replaces `HOME`, so set `runAsUser: 1000`, `runAsGroup: 1000` and `fsGroup: 1000` in the pod template. `npm install -g` writes to `/opt/kandev/npm-global`, and the `DEPS_PATHS` of the stack belong to the agent user.
+
+In the `node` stack `agent` moves `/source/node_modules` to `/node_modules`, so a repository cloned anywhere (`/workspace/<name>`) runs its tests with no install: `require`, ESM `import` and `npm run` walk up the directories. `/node_modules` belongs to the agent user (Vite cache) and `/node_modules/.bin` is on `PATH`. The dependencies are those of the lockfile the image was built from.
 
 Module customisation goes in `<code>/.module/scripts/agent.<NN>.<name>.sh`, which runs as root; `agent.90.permissions.sh` runs last and hands the writable paths to the agent user.
 

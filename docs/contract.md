@@ -84,11 +84,12 @@ Fails, citing the file, when: `commons.ctx` is missing a key or names an unknown
 
 | item | guarantee |
 |---|---|
-| tools | `node` 24, `npm`, `gh`, `git`, `chromium` |
+| tools | `node` 24 (`node` stack: the `STACK_VERSION` of the base image), `npm`, `gh`, `git`, `chromium` |
 | user | `1000:1000`, `HOME=/home/agent` |
-| writable | `HOME`, `/opt/kandev`, `/run/kandev/home`, `/workspace`, `/var/lib/kandev`, the stack `DEPS_PATHS` |
+| writable | `HOME`, `/opt/kandev`, `/run/kandev/home`, `/workspace`, `/var/lib/kandev`, the stack `DEPS_PATHS` (`node` stack: `/node_modules`) |
 | environment | `WARD_OPTIONAL=1`, `NPM_CONFIG_PREFIX=/opt/kandev/npm-global` |
 | secrets | none in the image |
+| `node` dependencies | moved to `/node_modules`, `/node_modules/.bin` on `PATH`; a clone anywhere runs without installing |
 | module scripts | `<code>/.module/scripts/agent.<NN>.<name>.sh`, run as root before `agent.90.permissions.sh` |
 
 ## git.origin.setup
