@@ -270,7 +270,7 @@ cmd_help() {
   printf '  <m>.lint|audit|test|build|validate|plan  run the module hook\n'
   printf '  <m>.<name>                               run <code>/run/<name>\n'
   printf '  <m>.shell|db|keys|remote|secrets         shell, psql, key names, remote hook, secret push\n'
-  printf '  build-image <m> <dev|release>            build the module image [--tag T] [--platform P] [--push] [--cache-ref R]\n'
+  printf '  build-image <m> <dev|agent|release>           build the module image [--tag T] [--platform P] [--push] [--cache-ref R]\n'
   printf '  up|down|logs                             compose services\n'
   printf '  worktree.setup SLOT=<1..10>|worktree.teardown   isolate ports and compose project of a git worktree\n'
   printf '  conform|git.origin.setup|commons.update      project checks and maintenance\n'
@@ -325,7 +325,7 @@ case "$command" in
   db) [ "$#" -ge 1 ] || commons_die "uso: commons db <módulo>"; cmd_db "$@" ;;
   remote) [ "$#" -ge 1 ] || commons_die "uso: commons remote <módulo>"; cmd_remote "$@" ;;
   secrets) [ "$#" -ge 1 ] || commons_die "uso: commons secrets <módulo>"; cmd_secrets "$@" ;;
-  build-image) [ "$#" -ge 2 ] || commons_die "uso: commons build-image <módulo> <dev|release>"; cmd_build_image "$@" ;;
+  build-image) [ "$#" -ge 2 ] || commons_die "uso: commons build-image <módulo> <dev|agent|release>"; cmd_build_image "$@" ;;
   up) cmd_up "$@" ;;
   down) cmd_down "$@" ;;
   logs) cmd_logs "$@" ;;

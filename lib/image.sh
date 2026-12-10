@@ -1,6 +1,6 @@
 #!/bin/sh
 
-commons_image_stages="base tools deps dev release"
+commons_image_stages="base tools deps dev agent release"
 
 commons_image_json_cmd() {
   out=""
@@ -56,7 +56,7 @@ commons_image_merge_scripts() {
     for script in "$code_dir/.module/scripts"/*; do
       [ -f "$script" ] || continue
       name=$(basename "$script")
-      printf '%s\n' "$name" | grep -qE '^(base|tools|deps|dev|release)\.[0-9]+\..+\.sh$' \
+      printf '%s\n' "$name" | grep -qE '^(base|tools|deps|dev|agent|release)\.[0-9]+\..+\.sh$' \
         || commons_die "script $name fora do padrão <etapa>.<NN>.<nome>.sh (etapas: $commons_image_stages)"
       cp "$script" "$dest/$name"
     done
@@ -87,8 +87,8 @@ commons_image_build() {
   target="$2"
   shift 2
   case "$target" in
-    dev | release) ;;
-    *) commons_die "alvo $target inválido (dev ou release)" ;;
+    dev | agent | release) ;;
+    *) commons_die "alvo $target inválido (dev, agent ou release)" ;;
   esac
   tags=""
   platform=""

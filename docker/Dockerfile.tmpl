@@ -23,6 +23,8 @@ COPY --from=scripts dev.*.sh /hooks/dev/
 RUN for f in /hooks/dev/*.sh; do echo "[commons] $f"; sh -e "$f" || { echo "[commons] falhou: $f" >&2; exit 1; }; done
 CMD @@CMD_DEV@@
 
+FROM dev AS agent
+
 FROM deps AS source
 COPY . .
 
