@@ -3032,6 +3032,194 @@ run_case "image real: agent com chromium headless" t_img_real_agent_chromium
 run_case "image real: agent não-root com diretórios graváveis" t_img_real_agent_writable_non_root
 run_case "image real: agent com WARD_OPTIONAL e script do módulo" t_img_real_agent_env_and_module_script
 
+node_module() {
+  IMG_CODE="$P/modules/core/code"
+  mkdir -p "$IMG_CODE/.module"
+  printf 'STACK=node\nSTACK_VERSION=24\n' >"$IMG_CODE/.module/build.env"
+  printf '{"name":"site","version":"1.0.0","private":true}\n' >"$IMG_CODE/package.json"
+  printf '{"name":"site","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"site","version":"1.0.0"}}}\n' >"$IMG_CODE/package-lock.json"
+}
+
+t_img_node_build_targets() {
+  # arrange
+  img_fake_docker
+  node_module
+  for target in dev agent release; do
+    rm -rf "$IMG_CTX"
+    mkdir -p "$IMG_CTX"
+    : >"$FAKE_LOG"
+    # act
+    cm "$BIN" build-image core "$target"
+    # assert
+    rc_ok
+    log_has "--target $target"
+    log_has "--build-arg BASE_IMAGE=node:24-slim"
+    log_has "--build-arg DEPS_PATHS=/source/node_modules"
+    [ -f "$IMG_CTX/manifests/package.json" ] || diag "$target: package.json fora do contexto"
+    [ -f "$IMG_CTX/manifests/package-lock.json" ] || diag "$target: package-lock.json fora do contexto"
+    grep -rqE 'npm (ci|install)( |$)' "$IMG_CTX/scripts" "$IMG_CTX/Dockerfile" || diag "$target: build não instala as dependências npm: $(img_ctx_scripts)"
+  done
+}
+
+t_img_node_agent_env_and_user() {
+  # arrange
+  img_fake_docker
+  node_module
+  # act
+  cm "$BIN" build-image core agent
+  # assert
+  rc_ok
+  img_agent_stage_has '^ENV (.* )?WARD_OPTIONAL="?1"?( |$)'
+  user=$(img_agent_stage | awk '/^USER /{u=$2} END{print u}')
+  case "$user" in
+    "" | root | root:* | 0 | 0:*) diag "etapa agent roda como root (USER='$user')" ;;
+  esac
+}
+
+node_real_app() {
+  IMG_CODE="$P/modules/core/code"
+  mkdir -p "$IMG_CODE/.module"
+  printf 'STACK=node\nSTACK_VERSION=24\n' >"$IMG_CODE/.module/build.env"
+  cat >"$IMG_CODE/package.json" <<'JSON'
+{
+  "name": "site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "check": "node esm.mjs && node cjs.cjs && semver 1.2.3"
+  },
+  "dependencies": {
+    "is-number": "7.0.0",
+    "semver": "7.6.3"
+  }
+}
+JSON
+  cat >"$IMG_CODE/package-lock.json" <<'JSON'
+{
+  "name": "site",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "site",
+      "version": "1.0.0",
+      "dependencies": {
+        "is-number": "7.0.0",
+        "semver": "7.6.3"
+      }
+    },
+    "node_modules/is-number": {
+      "version": "7.0.0",
+      "resolved": "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz",
+      "integrity": "sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng==",
+      "license": "MIT",
+      "engines": {
+        "node": ">=0.12.0"
+      }
+    },
+    "node_modules/semver": {
+      "version": "7.6.3",
+      "resolved": "https://registry.npmjs.org/semver/-/semver-7.6.3.tgz",
+      "integrity": "sha512-oVekP1cKtI+CTDvHWYFUcMtsK/00wmAEfyqKfNdARm8u1wNVhSgaX7A8d4UuIlUI5e84iEwOhs7ZPYRmzU9U6A==",
+      "license": "ISC",
+      "bin": {
+        "semver": "bin/semver.js"
+      },
+      "engines": {
+        "node": ">=10"
+      }
+    }
+  }
+}
+JSON
+  cat >"$IMG_CODE/esm.mjs" <<'JS'
+import isNumber from "is-number";
+console.log(`esm ${isNumber(5)}`);
+JS
+  cat >"$IMG_CODE/cjs.cjs" <<'JS'
+const isNumber = require("is-number");
+console.log(`cjs ${isNumber(5)}`);
+JS
+  cat >"$IMG_CODE/server.js" <<'JS'
+import isNumber from "is-number";
+console.log(`start uid=${process.getuid()} dep=${isNumber(5)}`);
+JS
+  IMG_REAL_TAG="commons-imgtest-$$-$N"
+}
+
+node_real_cleanup() {
+  PATH="$ORIG_PATH" docker rmi -f "$IMG_REAL_TAG:dev" "$IMG_REAL_TAG:agent" "$IMG_REAL_TAG:release" >/dev/null 2>&1
+}
+
+node_clone_run() {
+  PATH="$ORIG_PATH" docker run --rm --network none -v "$IMG_CODE:/mnt/app:ro" --entrypoint sh "$IMG_REAL_TAG:agent" -c "
+    set -e
+    mkdir /workspace/x
+    cd /mnt/app
+    cp -R package.json package-lock.json esm.mjs cjs.cjs server.js /workspace/x/
+    cd /workspace/x
+    test ! -e node_modules
+    $1" >"$C/out" 2>"$C/err"
+  RC=$?
+}
+
+t_img_real_node_agent_clone_runs_script() {
+  # arrange
+  if ! have_daemon; then printf 'ok - skip: sem docker daemon\n'; return; fi
+  node_real_app
+  img_real_build agent
+  rc_ok
+  # act
+  node_clone_run 'npm run check'
+  # assert
+  rc_ok
+  out_has "esm true"
+  out_has "cjs true"
+  out_has "1.2.3"
+  node_real_cleanup
+}
+
+t_img_real_node_agent_version() {
+  # arrange
+  if ! have_daemon; then printf 'ok - skip: sem docker daemon\n'; return; fi
+  node_real_app
+  img_real_build agent
+  rc_ok
+  # act
+  node_clone_run 'id -u; node --version'
+  # assert
+  rc_ok
+  grep -q '^v24\.' "$C/out" || diag "node não é 24: $(tr '\n' '|' <"$C/out")"
+  uid=$(head -n 1 "$C/out")
+  [ -n "$uid" ] && [ "$uid" != 0 ] || diag "agent roda como root (uid='$uid')"
+  node_real_cleanup
+}
+
+t_img_real_node_release_start_non_root() {
+  # arrange
+  if ! have_daemon; then printf 'ok - skip: sem docker daemon\n'; return; fi
+  node_real_app
+  img_real_build release
+  rc_ok
+  # act
+  PATH="$ORIG_PATH" docker run --rm --network none "$IMG_REAL_TAG:release" >"$C/out" 2>"$C/err"
+  RC=$?
+  # assert
+  rc_ok
+  grep -qE '^start uid=[1-9][0-9]* dep=true$' "$C/out" || diag "start da release não rodou como não-root: $(tr '\n' '|' <"$C/out")"
+  node_real_cleanup
+}
+
+run_case "image: STACK=node constrói dev, agent e release" t_img_node_build_targets
+run_case "image: node agent não-root com WARD_OPTIONAL" t_img_node_agent_env_and_user
+run_case "image real: node agent roda script em clone sem node_modules" t_img_real_node_agent_clone_runs_script
+run_case "image real: node agent não-root com node 24" t_img_real_node_agent_version
+run_case "image real: node release roda start como não-root" t_img_real_node_release_start_non_root
+
 cr_setup() {
   cat >"$C/fakebin/docker" <<'SH'
 #!/bin/sh
