@@ -2893,7 +2893,7 @@ t_img_agent_scripts_commons_and_module() {
   rc_ok
   order=$(cd "$IMG_CTX/scripts" && ls agent.*.sh | tr '\n' ' ')
   case "$order" in
-    "agent.00.noop.sh agent.10."*" agent.50.extra.sh ") ;;
+    "agent.00.noop.sh agent.10."*" agent.50.extra.sh agent.90.permissions.sh ") ;;
     *) diag "ordem inesperada: $order" ;;
   esac
   grep -q 'module-agent' "$IMG_CTX/scripts/agent.50.extra.sh" 2>/dev/null || diag "agent.50 do módulo não entrou"
