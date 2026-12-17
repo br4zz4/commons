@@ -153,7 +153,7 @@ commons_image_build() {
     commons_image_render "$COMMONS_HOME/docker/Dockerfile.tmpl" "$stack_dir" "$code_dir" >"$tmp/Dockerfile"
 
     [ -n "$tags" ] || tags=" $COMMONS_PROJECT-$module:$target"
-    if commons_image_remote_builder; then
+    if [ -n "$push" ] && commons_image_remote_builder; then
       set -- docker buildx build --builder commons-remote
     elif [ -n "$cache_ref" ]; then
       docker buildx inspect commons >/dev/null 2>&1 \
