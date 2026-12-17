@@ -2579,11 +2579,20 @@ img_fake_docker() {
   cat >"$C/fakebin/docker" <<'SH'
 #!/bin/sh
 printf 'docker %s\n' "$*" >>"$FAKE_LOG"
-if [ "$1" = buildx ] && [ "$2" = inspect ] && [ "$3" = commons-remote ]; then
-  case "${FAKE_REMOTE_INSPECT-ok}" in
-    ok) exit 0 ;;
-    hang) exec sleep 5 ;;
-    *) exit 1 ;;
+if [ "$1" = buildx ] && [ "$2" = inspect ]; then
+  case " $* " in
+    *" commons-remote "*)
+      case " $* " in
+        *" --bootstrap "*)
+          case "${FAKE_REMOTE_INSPECT-ok}" in
+            ok) exit 0 ;;
+            hang) exec sleep 5 ;;
+            *) exit 1 ;;
+          esac
+          ;;
+        *) exit 1 ;;
+      esac
+      ;;
   esac
 fi
 if [ "$1" = buildx ] && [ "$2" = inspect ] && [ "$3" = commons ]; then
