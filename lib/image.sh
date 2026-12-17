@@ -83,12 +83,33 @@ commons_image_merge_manifests() {
   [ "$found" -eq 1 ] || commons_die "nenhum manifesto de $STACK encontrado em $code_dir ($(tr '\n' ' ' <"$stack_dir/manifests"))"
 }
 
+commons_image_timeout() {
+  secs="$1"
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$secs" "$@"
+    return $?
+  fi
+  if command -v gtimeout >/dev/null 2>&1; then
+    gtimeout "$secs" "$@"
+    return $?
+  fi
+  "$@" &
+  cmd_pid=$!
+  ( sleep "$secs"; kill "$cmd_pid" 2>/dev/null ) &
+  watch_pid=$!
+  wait "$cmd_pid"
+  rc=$?
+  kill "$watch_pid" 2>/dev/null
+  wait "$watch_pid" 2>/dev/null
+  return $rc
+}
+
 commons_image_remote_builder() {
   [ -n "${BUILDKIT_HOST:-}" ] || return 1
-  command -v timeout >/dev/null 2>&1 || return 1
   if docker buildx inspect commons-remote >/dev/null 2>&1 \
     || docker buildx create --name commons-remote --driver remote "$BUILDKIT_HOST" >/dev/null 2>&1; then
-    if timeout "${COMMONS_REMOTE_TIMEOUT:-10}" docker buildx inspect --bootstrap commons-remote >/dev/null 2>&1; then
+    if commons_image_timeout "${COMMONS_REMOTE_TIMEOUT:-10}" docker buildx inspect --bootstrap commons-remote >/dev/null 2>&1; then
       return 0
     fi
   fi
