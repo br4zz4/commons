@@ -2579,6 +2579,22 @@ img_fake_docker() {
   cat >"$C/fakebin/docker" <<'SH'
 #!/bin/sh
 printf 'docker %s\n' "$*" >>"$FAKE_LOG"
+if [ "$1" = buildx ] && [ "$2" = inspect ]; then
+  case " $* " in
+    *" commons-remote "*)
+      case " $* " in
+        *" --bootstrap "*)
+          case "${FAKE_REMOTE_INSPECT-ok}" in
+            ok) exit 0 ;;
+            hang) exec sleep 5 ;;
+            *) exit 1 ;;
+          esac
+          ;;
+        *) exit 1 ;;
+      esac
+      ;;
+  esac
+fi
 if [ "$1" = buildx ] && [ "$2" = inspect ] && [ "$3" = commons ]; then
   [ "${FAKE_BUILDER_EXISTS-1}" = 1 ]
   exit $?
@@ -4046,6 +4062,70 @@ run_case "image cache: --cache-ref sem --push falha" t_img_cache_without_push_fa
 run_case "image cache: --cache-ref sem valor falha" t_img_cache_ref_without_value_fails
 run_case "image cache: sem --cache-ref nada muda" t_img_without_cache_ref_unchanged
 run_case "image cache: primeiro build com ref inexistente só pelo comando" t_img_cache_first_build_missing_ref_only_command
+
+t_img_remote_builder_used() {
+  # arrange
+  img_fake_docker
+  img_module
+  # act
+  cm BUILDKIT_HOST=tcp://bk:1234 FAKE_REMOTE_INSPECT=ok "$BIN" build-image core release --tag "$CACHE_TAG" --push --cache-ref "$CACHE_REF"
+  # assert
+  rc_ok
+  log_has "buildx create --name commons-remote --driver remote tcp://bk:1234"
+  log_has "--builder commons-remote"
+  log_has "docker buildx build"
+  log_lacks "--cache-from"
+  log_lacks "--cache-to"
+  log_lacks "--name commons --driver docker-container"
+}
+
+t_img_remote_builder_down_falls_back() {
+  # arrange
+  img_fake_docker
+  img_module
+  # act
+  cm BUILDKIT_HOST=tcp://bk:1234 FAKE_REMOTE_INSPECT=fail "$BIN" build-image core release --tag "$CACHE_TAG" --push --cache-ref "$CACHE_REF"
+  # assert
+  rc_ok
+  err_has "[commons] buildkitd indisponível em tcp://bk:1234; usando builder local"
+  log_has "--builder commons "
+  log_lacks "--builder commons-remote"
+  log_has "--cache-from type=registry,ref=$CACHE_REF"
+  log_has "--cache-to type=registry,ref=$CACHE_REF,mode=max"
+}
+
+t_img_remote_builder_hang_falls_back() {
+  # arrange
+  img_fake_docker
+  img_module
+  # act
+  cm BUILDKIT_HOST=tcp://bk:1234 FAKE_REMOTE_INSPECT=hang COMMONS_REMOTE_TIMEOUT=1 "$BIN" build-image core release --tag "$CACHE_TAG" --push --cache-ref "$CACHE_REF"
+  # assert
+  rc_ok
+  err_has "[commons] buildkitd indisponível em tcp://bk:1234; usando builder local"
+  log_has "--builder commons "
+  log_lacks "--builder commons-remote"
+  log_has "--cache-from type=registry,ref=$CACHE_REF"
+}
+
+t_img_remote_builder_empty_host_unchanged() {
+  # arrange
+  img_fake_docker
+  img_module
+  # act
+  cm BUILDKIT_HOST= "$BIN" build-image core release --tag "$CACHE_TAG" --push --cache-ref "$CACHE_REF"
+  # assert
+  rc_ok
+  log_lacks "commons-remote"
+  log_has "--builder commons "
+  log_has "--cache-from type=registry,ref=$CACHE_REF"
+  log_has "--cache-to type=registry,ref=$CACHE_REF,mode=max"
+}
+
+run_case "image remote: buildkitd persistente sem cache de registry" t_img_remote_builder_used
+run_case "image remote: buildkitd fora do ar cai no builder local" t_img_remote_builder_down_falls_back
+run_case "image remote: buildkitd lento cai no builder local" t_img_remote_builder_hang_falls_back
+run_case "image remote: BUILDKIT_HOST vazio não muda nada" t_img_remote_builder_empty_host_unchanged
 
 md_setup() {
   cr_setup
