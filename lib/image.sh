@@ -83,6 +83,10 @@ commons_image_merge_manifests() {
   [ "$found" -eq 1 ] || commons_die "nenhum manifesto de $STACK encontrado em $code_dir ($(tr '\n' ' ' <"$stack_dir/manifests"))"
 }
 
+commons_image_remote_builder() {
+  return 1
+}
+
 commons_image_build() {
   module="$1"
   target="$2"
