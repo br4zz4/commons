@@ -84,6 +84,15 @@ commons_image_merge_manifests() {
 }
 
 commons_image_remote_builder() {
+  [ -n "${BUILDKIT_HOST:-}" ] || return 1
+  command -v timeout >/dev/null 2>&1 || return 1
+  if docker buildx inspect commons-remote >/dev/null 2>&1 \
+    || docker buildx create --name commons-remote --driver remote "$BUILDKIT_HOST" >/dev/null 2>&1; then
+    if timeout "${COMMONS_REMOTE_TIMEOUT:-10}" docker buildx inspect --bootstrap commons-remote >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+  echo "[commons] buildkitd indisponível em $BUILDKIT_HOST; usando builder local" >&2
   return 1
 }
 
@@ -144,7 +153,9 @@ commons_image_build() {
     commons_image_render "$COMMONS_HOME/docker/Dockerfile.tmpl" "$stack_dir" "$code_dir" >"$tmp/Dockerfile"
 
     [ -n "$tags" ] || tags=" $COMMONS_PROJECT-$module:$target"
-    if [ -n "$cache_ref" ]; then
+    if commons_image_remote_builder; then
+      set -- docker buildx build --builder commons-remote
+    elif [ -n "$cache_ref" ]; then
       docker buildx inspect commons >/dev/null 2>&1 \
         || docker buildx create --name commons --driver docker-container >/dev/null
       set -- docker buildx build --builder commons \
